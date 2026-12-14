@@ -78,6 +78,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - Checkout-Wissen (`checkout.js`, `ai.js`): Der Spieler kennt 25 % + 85 % · Wissen/100 der Finishs, geordnet nach Schwierigkeit; direkte Doppel kennt jeder. Unbekannte Wege spielt er nicht, er bereitet auf einen bekannten Rest vor.
 - Zufall pro Woche aus (Seed, Woche): Neuladen ändert nichts. Entwicklungsspielstand `{ v, seed, week, player, plan, log }`.
 - Kalibrierung (Standardplan, Seed-abhängig): Ausnahmetalent 40 → ~87 Ø in 10 Jahren, Spitze ~92 um 34; mittleres Talent erreicht ~72. Test „Karrierebogen“ sichert die Bänder.
+- Startniveau hängt vom Talent ab (Ø ~31 bei Talent 40, ~46 bei 90). **Wunderkinder** (Talent 95–100, Potenzial 97–99, Start mit 17 bei Ø 80–90, ~3 % der zufälligen Karrieren, auch wählbar) bilden reale Fälle wie Littler ab, der mit 16/17 Weltspitze war; sie erreichen mit 19 Ø > 85.
 - Oberfläche: Spieler-/Trainingsansicht (Plan, Vorschau, Zeitraffer bis Überlastung) und Match mit Rückwirkung (Frische, Erfahrung).
 
 **Konzept (Ausgangsplanung):**

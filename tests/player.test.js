@@ -245,14 +245,40 @@ describe('Karrierebogen (Spielbarkeit)', () => {
 import { createCareer, playWeek, applyMatchResult, weekRng } from '../src/core/player.js';
 
 describe('Entwicklungs-Spielstand', () => {
-  it('createCareer ist aus dem Seed reproduzierbar; Talent 40–90, Potenzial ≥ Startwerte', () => {
+  it('createCareer ist aus dem Seed reproduzierbar; Werte liegen unter dem Potenzial', () => {
     expect(createCareer({ seed: 5 })).toEqual(createCareer({ seed: 5 }));
-    for (let s = 1; s <= 50; s++) {
+    for (let s = 1; s <= 80; s++) {
       const c = createCareer({ seed: s });
       expect(c.player.talent).toBeGreaterThanOrEqual(40);
-      expect(c.player.talent).toBeLessThanOrEqual(90);
+      expect(c.player.talent).toBeLessThanOrEqual(100);
       for (const a of ATTRS) expect(c.player.ratings[a]).toBeLessThanOrEqual(c.player.potential + 1e-9);
     }
+  });
+  it('normal: Talent 40–90, Start mit 18, Startniveau steigt mit dem Talent', () => {
+    const cs = Array.from({ length: 200 }, (_, i) => createCareer({ seed: i + 1, archetype: 'normal' }));
+    for (const c of cs) { expect(c.player.talent).toBeLessThanOrEqual(90); expect(c.player.age).toBe(18); }
+    const avgStart = (f) => { const x = cs.filter(f); return x.reduce((a, c) => a + overall(c.player.ratings), 0) / x.length; };
+    expect(avgStart((c) => c.player.talent >= 80)).toBeGreaterThan(avgStart((c) => c.player.talent <= 50) + 5);
+  });
+  it('Wunderkind (wie Littler): mit 17 schon Weltspitze, Potenzial ≥ 97, mit 19 über 85', () => {
+    for (let s = 1; s <= 30; s++) {
+      let c = createCareer({ seed: s, archetype: 'prodigy' });
+      expect(c.player.age).toBe(17);
+      expect(c.player.talent).toBeGreaterThanOrEqual(95);
+      expect(c.player.potential).toBeGreaterThanOrEqual(97);
+      expect(overall(c.player.ratings)).toBeGreaterThan(78);
+      for (let w = 0; w < 104; w++) c = playWeek(c).career;
+      expect(overall(c.player.ratings)).toBeGreaterThan(85);
+    }
+  });
+  it('zufällige Wahl: Wunderkinder selten (1–6 %), bei gleichem Seed stabil', () => {
+    let n = 0;
+    for (let s = 1; s <= 2000; s++) if (createCareer({ seed: s }).archetype === 'prodigy') n++;
+    expect(n / 2000).toBeGreaterThan(0.01);
+    expect(n / 2000).toBeLessThan(0.06);
+  });
+  it('Normalspieler erreicht mit 18 nicht die Weltspitze', () => {
+    for (let s = 1; s <= 200; s++) expect(overall(createCareer({ seed: s, archetype: 'normal' }).player.ratings)).toBeLessThan(60);
   });
   it('playWeek: Woche zählt hoch, Eingabe bleibt unverändert, Log wächst', () => {
     const c = createCareer({ seed: 3 });

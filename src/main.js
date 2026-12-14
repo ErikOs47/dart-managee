@@ -112,7 +112,7 @@ function menu() {
   app.querySelector('#career-new')?.addEventListener('click', () => {
     if (career && !confirm('Die laufende Karriere wird überschrieben. Fortfahren?')) return;
     const name = app.querySelector('#career-name')?.value.trim() || career?.player.name || 'Du';
-    saveCareer(createCareer({ name, seed: (Math.random() * 2 ** 31) >>> 0 }));
+    saveCareer(createCareer({ name, seed: (Math.random() * 2 ** 31) >>> 0, archetype: app.querySelector('#career-arch')?.value ?? 'random' }));
     openTraining();
   });
   app.querySelector('#setup').addEventListener('submit', (e) => {

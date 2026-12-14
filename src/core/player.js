@@ -240,14 +240,36 @@ export const weekRng = (seed, week) => createRng((Math.imul(seed >>> 0, 26544357
 
 export const CAREER_VERSION = 1;
 
-/** Neue Entwicklungs-Karriere: Talent aus dem Seed (40–90), Potenzial folgt dem Talent. */
-export function createCareer({ name = 'Du', seed = 1, age = 18, level = 38 } = {}) {
+export const PRODIGY_CHANCE = 0.03; // Anteil Wunderkinder bei zufälliger Talentwahl
+
+/**
+ * Neue Entwicklungs-Karriere. `archetype`:
+ *  - 'random' (Standard): meist normales Talent, mit PRODIGY_CHANCE ein Wunderkind
+ *  - 'normal': Talent 40–90, Start mit 18 Jahren
+ *  - 'prodigy': Talent 95–100, Potenzial 97–99, startet mit 17 schon an der Weltspitze (Ø ~80–90)
+ * Das Startniveau hängt vom Talent ab: wer talentiert ist, hat vorher schon viel gespielt.
+ */
+export function createCareer({ name = 'Du', seed = 1, age, level, archetype = 'random' } = {}) {
   const rng = createRng(seed);
-  const talent = Math.round(40 + rng.next() * 50);
-  const potential = Math.round(clamp(45 + talent * 0.5 + rng.gauss() * 4, 50, 98));
+  const roll = rng.next();
+  const kind = archetype === 'random' ? (roll < PRODIGY_CHANCE ? 'prodigy' : 'normal') : archetype;
+  let talent;
+  let potential;
+  let start;
+  if (kind === 'prodigy') {
+    talent = Math.round(95 + rng.next() * 5);
+    potential = Math.round(97 + rng.next() * 2);
+    start = 80 + rng.next() * 10;
+    age ??= 17;
+  } else {
+    talent = Math.round(40 + rng.next() * 50);
+    potential = Math.round(clamp(45 + talent * 0.5 + rng.gauss() * 4, 50, 98));
+    start = 34 + (talent - 40) * 0.3 + rng.gauss() * 2;
+    age ??= 18;
+  }
   return {
-    v: CAREER_VERSION, seed, week: 0,
-    player: createPlayer({ name, age, talent, potential, level, seed: seed + 1 }),
+    v: CAREER_VERSION, seed, week: 0, archetype: kind,
+    player: createPlayer({ name, age, talent, potential, level: level ?? start, seed: seed + 1 }),
     plan: defaultPlan(),
     log: [],
   };
