@@ -7,7 +7,7 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 | Phase | Inhalt | Stand |
 |---|---|---|
 | **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
-| 2 | Spielerentwicklung (Attribute, Training, Erschöpfung) | offen |
+| **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen) | **fertig, 112 Tests** |
 | 3 | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende | offen |
 | 4 | Turniere: Formate, Qualifikation, Tourkarte, Kalender | offen |
 | 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
@@ -66,7 +66,21 @@ Alles wird aus den Aufnahmen abgeleitet (keine zweite Buchführung): 3-Dart-Aver
 
 Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellipse um das Ziel, Trefferchancen je Feld (Monte-Carlo mit festem Seed), Bust-Risiko, Checkout-Chance, Checkout-Hilfe, Verfassung (Form, Druck, Müdigkeit). Automatische Simulation für Aufnahme, Leg oder Match; Tempo einstellbar bis „Sofort“. Spielstand wird nach jedem Dart gespeichert und kann fortgesetzt werden.
 
-## 4. Spielerentwicklung (Phase 2)
+## 4. Spielerentwicklung (Phase 2, umgesetzt: `core/player.js`)
+
+**Umgesetzt (Parameter in `TRAINING`, alles getestet):**
+
+- Ertrag je Einheit = 0,12 · Talent (0,5–1,5) · Alter (1,35 mit 16 → 0,3 mit 33 → 0,05 ab 38) · Stufe (1 − Wert/150) · Potenzial-Luft (0 am Potenzial, voll ab 15 Punkten Abstand) · Frische (bis 30 Erschöpfung voll, bei 100 nur 20 %) · Erfahrung (nur Mental/Checkout, bis ×2). Jede weitere Einheit derselben Art in einer Woche zählt ×0,85. Die Oberfläche zeigt die Faktoren als Tooltip.
+- Erschöpfung: +9 je Einheit (Ausdauer +12), −16 je Ruhe, −12 Grundregeneration (+ bis 6 durch Ausdauer). 5 Einheiten + 2 Ruhetage halten die Frische; 6 + 1 überlasten. Matches kosten 2 + 0,9 je Leg.
+- Verletzung: ab Erschöpfung 70 steigend bis 12 % pro Woche (Ältere etwas mehr); 1–6 Wochen Pause, in der alles Ruhe ist.
+- Alterung: körperliche Werte ab 34 (0,35 Punkte/Jahr je Jahr über 34), Mental und Checkout ab 40 (0,25).
+- Erfahrung: Match gegen stärkere Gegner bis ×2,5, schwächere ×0,2, Sieg ×1,2.
+- Checkout-Wissen (`checkout.js`, `ai.js`): Der Spieler kennt 25 % + 85 % · Wissen/100 der Finishs, geordnet nach Schwierigkeit; direkte Doppel kennt jeder. Unbekannte Wege spielt er nicht, er bereitet auf einen bekannten Rest vor.
+- Zufall pro Woche aus (Seed, Woche): Neuladen ändert nichts. Entwicklungsspielstand `{ v, seed, week, player, plan, log }`.
+- Kalibrierung (Standardplan, Seed-abhängig): Ausnahmetalent 40 → ~87 Ø in 10 Jahren, Spitze ~92 um 34; mittleres Talent erreicht ~72. Test „Karrierebogen“ sichert die Bänder.
+- Oberfläche: Spieler-/Trainingsansicht (Plan, Vorschau, Zeitraffer bis Überlastung) und Match mit Rückwirkung (Frische, Erfahrung).
+
+**Konzept (Ausgangsplanung):**
 
 - **Attribute (0–100):** Scoring, Doppel, Checkout-Wissen, Konstanz, Mental, Ausdauer. Der Wurf nutzt bereits Scoring, Doppel, Konstanz, Mental, Ausdauer; Checkout-Wissen steuert in Phase 2 die Wegwahl (der Spieler kennt die Wege nur so gut, wie sein Wert erlaubt).
 - **Talent, Potenzial, Alter, Erfahrung:** Potenzial begrenzt jedes Attribut; Wachstum ist am stärksten bei hohem Talent und jungem Alter, Abbau ab etwa 35 (Mental/Checkout später als Scoring/Doppel). Erfahrung kommt aus Matches gegen stärkere Gegner.

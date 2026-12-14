@@ -63,3 +63,35 @@ export function checkoutRouteInfo(rest, maxDarts = 3) {
 export function canCheckout(rest, maxDarts = 3) {
   return checkoutRouteInfo(rest, maxDarts) !== null;
 }
+
+// --- Checkout-Wissen ---------------------------------------------------------
+// Ein Spieler kennt die Wege nur so gut, wie sein Wert „Checkout“ (0–100) erlaubt.
+// Die Schwierigkeit eines Rests ergibt sich aus dem besten Weg (Darts, Kosten);
+// ein Spieler kennt alle Rests bis zu einem Schwierigkeits-Perzentil. Direkte Doppel
+// (Rest 2–40 gerade, 50) kennt jeder. Deterministisch: gleiches Wissen → gleiche Menge.
+let known = null;
+function buildKnowledge() {
+  if (known) return known;
+  build();
+  const rows = [];
+  for (let r = 2; r <= 170; r++) {
+    const info = checkoutRouteInfo(r, 3);
+    if (info) rows.push({ rest: r, difficulty: info.darts.length * 10 + info.cost });
+  }
+  rows.sort((a, b) => a.difficulty - b.difficulty || a.rest - b.rest);
+  known = new Map(rows.map((row, i) => [row.rest, (i + 1) / rows.length]));
+  return known;
+}
+
+/** Anteil aller Finishs (0–1), den ein Spieler mit diesem Wissen kennt. */
+export function knownShare(knowledge) {
+  return Math.min(1, 0.25 + 0.85 * Math.min(100, Math.max(0, knowledge)) / 100);
+}
+
+/** Kennt ein Spieler mit Checkout-Wissen `knowledge` den Weg für `rest`? */
+export function routeKnown(rest, knowledge = 100) {
+  const info = checkoutRouteInfo(rest, 3);
+  if (!info) return false;
+  if (info.darts.length === 1) return true; // direktes Doppel/Bull
+  return buildKnowledge().get(rest) <= knownShare(knowledge) + 1e-9;
+}

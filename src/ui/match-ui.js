@@ -22,12 +22,15 @@ function specFromLabel(l) {
 const formWord = (f) => (f <= -6 ? 'sehr schwach' : f <= -2.5 ? 'schwach' : f < 2.5 ? 'normal' : f < 6 ? 'gut' : 'sehr gut');
 
 export class MatchView {
-  constructor(root, match, { human = 0, onExit, onRematch } = {}) {
+  constructor(root, match, { human = 0, onExit, onRematch, onFinished, meta = null } = {}) {
     this.root = root;
     this.m = match;
     this.human = human;
     this.onExit = onExit;
     this.onRematch = onRematch;
+    this.onFinished = onFinished; // einmal nach Matchende: (match, human) → z. B. Erfahrung/Erschöpfung buchen
+    this.meta = meta;             // wird mit dem Spielstand gespeichert (z. B. { career: true })
+    this.reported = false;
     this.opts = { snap: true, help: true, speed: 'normal' };
     this.aim = null;
     this.analysis = null;
@@ -241,7 +244,7 @@ export class MatchView {
   save() {
     try {
       if (this.m.finished) localStorage.removeItem(SAVE_KEY);
-      else localStorage.setItem(SAVE_KEY, JSON.stringify({ match: this.m.toJSON(), human: this.human }));
+      else localStorage.setItem(SAVE_KEY, JSON.stringify({ match: this.m.toJSON(), human: this.human, meta: this.meta }));
     } catch { /* Speicher voll/gesperrt: Spiel läuft weiter */ }
   }
 
@@ -364,6 +367,7 @@ export class MatchView {
   finish() {
     this.save();
     clearTimeout(this.timer);
+    if (!this.reported) { this.reported = true; this.onFinished?.(this.m, this.human); }
     const m = this.m;
     const st = m.stats;
     const end = this.root.querySelector('#end');
