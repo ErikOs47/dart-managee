@@ -1,0 +1,163 @@
+# Darts Manager – Solo Career: Konzept und Architektur
+
+Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amateur zur Nummer 1 der Welt. Jeden Dart wählt und wirft der Spieler selbst (optional automatisch simuliert). Kein Clubmanagement, kein Mehrspieler.
+
+## 1. Status
+
+| Phase | Inhalt | Stand |
+|---|---|---|
+| **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
+| 2 | Spielerentwicklung (Attribute, Training, Erschöpfung) | offen |
+| 3 | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende | offen |
+| 4 | Turniere: Formate, Qualifikation, Tourkarte, Kalender | offen |
+| 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
+| 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
+| 7 | Feinschliff: Balancing, Onboarding, Mobil, Performance | offen |
+
+Jede Phase wird erst abgeschlossen, wenn ihre Regeln und Berechnungen getestet sind. Keine Platzhalter: Was in der Oberfläche steht, muss funktionieren.
+
+## 2. Designsäulen
+
+1. **Der Wurf ist das Spiel.** Jede Entscheidung (Ziel, Risiko, Setup, Tempo) hat messbare Folgen. Das Spiel zeigt dem Spieler die Streuung und die Trefferchancen, entscheiden muss er selbst.
+2. **Fähigkeiten statt Würfelglück.** Ein Wurf ist ein physikalisch plausibler Treffpunkt (Zielpunkt + Streuung), kein Zufallsergebnis aus einer Tabelle. Bessere Spieler gewinnen häufiger, aber nie sicher.
+3. **Eine Welt, nicht nur ein Spieler.** Die KI-Gegner nutzen dasselbe Wurfmodell wie der Mensch. Rangliste und Rekorde entstehen aus echten simulierten Spielen.
+4. **Langzeitmotivation:** Ziel ist die Nummer 1; der Weg dahin (Tourkarte, Qualifikation, WM) ist in klare Etappen gegliedert.
+5. **Nachvollziehbar:** Jede Zahl lässt sich erklären (z. B. „Streuung 21 mm, weil Form −3 und Druck 0,4“).
+
+## 3. Matchsimulation (Phase 1, umgesetzt)
+
+### 3.1 Wurfmodell (`core/throw.js`)
+
+- Die Scheibe ist geometrisch exakt modelliert (`core/board.js`): Bull 6,35 mm, 25er-Ring 15,9 mm, Triple 99–107 mm, Doppel 162–170 mm, 20 Segmente zu 18°. *(Maße aus dem Regelwerk bekannt, vor Release gegen die WDF/PDC-Spezifikation prüfen.)*
+- Der Spieler wählt einen **Zielpunkt** (Klick auf die Scheibe, optional auf Feldmitte eingerastet, mit Pfeiltasten feinjustierbar).
+- **Treffpunkt = Zielpunkt + 2D-Normalverteilung.** Das getroffene Feld ergibt sich ausschließlich aus der Geometrie, auch Nachbarfelder (S5/S1 neben T20) entstehen von selbst.
+- **Streuung** σ(Fähigkeit) = 6,2 mm · (44 / 6,2)^((100 − F) / 100): exponentiell, 44 mm bei F = 0, 6,2 mm bei F = 100. Vertikal ×1,12.
+- **Effektive Fähigkeit** F = Basis (Scoring, bei Doppel/Bull-Ziel: Doppel) + Tagesform − Druck − Müdigkeit.
+- **Konstanz** steuert die Wurf-zu-Wurf-Schwankung der Streuung (lognormaler Faktor, Erwartungswert 1) → gelegentliche Ausreißer.
+- **Druck** (0–1) hängt von der Lage ab: Finish in Reichweite, Matchdart/Satzdart, drohende Niederlage, entscheidendes Leg, Gegner am Finish; die Lage zählt voll nur in der Endphase des Legs (Rest ≤ 170). Abzug = Druck · 28 · (1 − 0,85 · Mental/100).
+- **Tagesform** wird pro Match gewürfelt (stärker schwankend bei geringer Konstanz), **Müdigkeit** wächst mit der Matchlänge bei geringer Ausdauer und sinkt mit der Frische vor dem Match (Brücke zur Trainingsphase).
+
+Kalibrierung (`npm run calibrate`, `tests/calibration.test.js`): Fähigkeit ≈ 3-Dart-Average bei gleich starken Gegnern.
+
+| Fähigkeit | Ø 3 Darts | Doppelquote |
+|---|---|---|
+| 20 | ~31 | ~5 % |
+| 40 | ~43 | ~10 % |
+| 60 | ~61 | ~18 % |
+| 80 | ~81 | ~30 % |
+| 95 | ~96 | ~39 % |
+
+### 3.2 Regeln (`core/rules.js`, `core/match.js`)
+
+- 501, Double-Out (Doppel oder Bullseye beendet). **Bust:** Rest < 0, Rest = 1 oder Rest = 0 ohne Doppel; die Aufnahme endet sofort, der Rest springt auf den Wert vor der Aufnahme zurück, die Punkte zählen 0 (Darts zählen mit).
+- Drei Darts pro Aufnahme, Anwurf wechselt je Leg; zu Beginn jedes Satzes wechselt der Satz-Anwurf.
+- Legs und Sätze frei konfigurierbar (`setsToWin`, `legsToWinSet`); Nur-Legs-Matches sind Sätze mit `setsToWin = 1`.
+- Vereinfachung: Der Anwurf des ersten Legs wird ausgelost, kein „Bull-Off“.
+
+### 3.3 KI (`core/ai.js`)
+
+Zielwahl über Checkout-Wege (`core/checkout.js`, Brute-Force über alle Kombinationen, bestätigt: genau die 7 unmöglichen Finishs 159, 162, 163, 165, 166, 168, 169). Individueller Stil: Hauptziel (T20/T19), Lieblingsdoppel für Vorbereitungswürfe, Aggression (schwere Finishs mit zwei Trebles/Bull wagen oder nicht). Die KI wählt nur das Ziel; die Streuung kommt aus denselben Fähigkeitswerten wie beim Menschen.
+
+### 3.4 Statistik (`core/stats.js`)
+
+Alles wird aus den Aufnahmen abgeleitet (keine zweite Buchführung): 3-Dart-Average, Average der ersten 9 Darts, 60+/100+/140+/180, Doppelquote (Darts bei Rest ≤ 40 gerade oder 50), höchstes Finish, bestes Leg, Neun-Darter, Busts.
+
+### 3.5 Oberfläche (`ui/`)
+
+Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellipse um das Ziel, Trefferchancen je Feld (Monte-Carlo mit festem Seed), Bust-Risiko, Checkout-Chance, Checkout-Hilfe, Verfassung (Form, Druck, Müdigkeit). Automatische Simulation für Aufnahme, Leg oder Match; Tempo einstellbar bis „Sofort“. Spielstand wird nach jedem Dart gespeichert und kann fortgesetzt werden.
+
+## 4. Spielerentwicklung (Phase 2)
+
+- **Attribute (0–100):** Scoring, Doppel, Checkout-Wissen, Konstanz, Mental, Ausdauer. Der Wurf nutzt bereits Scoring, Doppel, Konstanz, Mental, Ausdauer; Checkout-Wissen steuert in Phase 2 die Wegwahl (der Spieler kennt die Wege nur so gut, wie sein Wert erlaubt).
+- **Talent, Potenzial, Alter, Erfahrung:** Potenzial begrenzt jedes Attribut; Wachstum ist am stärksten bei hohem Talent und jungem Alter, Abbau ab etwa 35 (Mental/Checkout später als Scoring/Doppel). Erfahrung kommt aus Matches gegen stärkere Gegner.
+- **Trainingsplan pro Woche:** Slots für Scoring, Doppel, Checkout, Konstanz, Mental, Kondition, Ruhe. Training erzeugt Erschöpfung; Erschöpfung senkt die „Frische“, die direkt in das Wurfmodell einfließt (`energy`). Zu wenig Ruhe → Verletzungs-/Formrisiko.
+- Entwicklung deterministisch aus Seed + Plan, damit sie testbar ist.
+
+## 5. Dynamische Welt (Phase 3)
+
+- **Generierung:** mehrere hundert fiktive Spieler aus Länderpools mit fiktiven Namen, Talent/Potenzial-Verteilung, Stilprofilen (angelehnt an reale Spielertypen, keine echten Namen oder Marken).
+- **Jahreszyklus:** Nachwuchs tritt in niedrigen Ligen ein, alle altern, Karriereenden ab ~40 (wahrscheinlicher bei sinkender Form), Ranglistenwechsel.
+- **KI-gegen-KI:** Alle Matches ohne Menschen werden **ergebnisbasiert** über ein schnelles Modell gerechnet (aus Fähigkeiten → Leg-Gewinnwahrscheinlichkeit, kalibriert gegen die volle Wurfsimulation per Test), nicht Wurf für Wurf. Nur der Spieler und ausgewählte Spiele laufen in voller Auflösung.
+- **Rangliste:** Preisgeld der letzten 24 Monate (wie im Profidarts üblich); ergänzend Tourkarten-Rangliste. Historische Rekorde (höchster Average, Neun-Darter, Titel) werden fortlaufend gespeichert.
+- **Rivalitäten:** entstehen aus Häufigkeit und Enge der Duelle sowie Titelkämpfen; wirken auf Druck (Mental-Probe) und auf Medien/Sponsoren.
+
+## 6. Karriere und Turniere (Phase 4)
+
+- **Stufen:** Amateur (Kneipe/Liga) → Semiprofi (Regional-/Nationalturniere, Qualifikation) → Profi (Tourkarte, Pro Tour) → Weltspitze (Majors, WM).
+- **Turnierformate:** K.-o.-Baum, Gruppenphase + K.-o., Ligaformat; Setups pro Runde (z. B. Legs in frühen Runden, Sätze im Finale). Qualifikationsturniere mit Tourkarten-Plätzen; Setzung nach Rangliste; Auslosung per Seed.
+- **Kalender:** Wochenraster mit Terminen, Reisezeit/-kosten, Konflikte zwischen Turnieren; der Spieler wählt Teilnahmen (Anmeldung, Qualifikation).
+- Fiktive Turniernamen und -marken. WM mit großem Feld (Setzliste + Qualifikanten).
+
+## 7. Ökonomie und Ausrüstung (Phase 5)
+
+- **Einnahmen:** Preisgeld je Runde, Sponsoren (Bedingungen wie Ranglistenplatz/Turniererfolg, Laufzeit, Bonus), Exhibitions.
+- **Ausgaben:** Reise, Startgelder, Trainer, Physio, Ausrüstung. Pleite = Karrierehindernis (keine Teilnahme an teuren Turnieren), kein Game-Over.
+- **Reputation:** steigt mit Erfolgen und Siegen gegen Bekannte; schaltet Sponsoren, Einladungen und Turniere frei.
+- **Ausrüstung:** Barrel (Gewicht/Griff), Flight (Form/Größe), Shaft (Länge), Spitzen. Jeder Teil wirkt klein und nachvollziehbar auf das Wurfmodell (z. B. Zielpunkt-Bias, Streuung bei langen Flights, Verschleiß); die richtige Kombination hängt vom Spieler ab. Bewusst **keine** Kaufentscheidung, die allein ein Attribut ersetzt.
+
+## 8. Technische Architektur
+
+Vanilla-JavaScript (ES-Module), Vite, Vitest. Kein UI-Framework (wie im Schwesterprojekt). Zielplattform: Desktop-Browser, später als PWA.
+
+```
+src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
+  rng.js        Seed-Zufall (Zustand = eine Zahl, speicherbar)
+  board.js      Scheibengeometrie, Treffer aus (x, y)
+  targets.js    anvisierbare Felder, Zielpunkte
+  rules.js      Regeln pro Dart (Bust, Checkout, Doppelversuch)
+  checkout.js   beste Finish-Wege (1–3 Darts)
+  throw.js      Wurfmodell, Druck, Trefferchancen-Analyse
+  match.js      Matchzustand, Legs/Sätze, Druck/Müdigkeit, toJSON/fromJSON
+  ai.js         Zielwahl der KI mit Stilprofil
+  stats.js      Statistik aus den Aufnahmen
+  sim.js        automatische Simulation
+  opponents.js  Gegnerprofile (Phase 1: handgebaut)
+src/ui/         Darstellung, steuert nur die Engine
+tests/          Vitest
+```
+
+Geplante Erweiterung (Phasen 2–6), alle wieder reine Logik mit Tests:
+
+```
+core/player.js      Attribute, Talent/Potenzial, Alterung, Training
+core/world.js       Spielerpool, Generierung, Jahreswechsel, Karriereenden
+core/ranking.js     Preisgeld-Rangliste, Tourkarten
+core/tournament.js  Formate, Setzung, Auslosung, Rundenablauf
+core/calendar.js    Wochenraster, Termine, Anmeldung
+core/economy.js     Preisgeld, Sponsoren, Ausgaben
+core/gear.js        Ausrüstung → Modifikatoren im Wurfmodell
+core/quicksim.js    schnelles ergebnisbasiertes Match-Modell (KI gegen KI)
+core/career.js      Spielstand, Saison-Schleife, Ereignisse
+core/save.js        Versionierung und Migration der Spielstände
+```
+
+**Prinzipien**
+
+- **Determinismus:** Jede Zufallsentscheidung läuft über einen Seed-RNG; gleicher Seed + gleiche Eingaben = gleiches Ergebnis. Das macht Tests, Fehlersuche und Speichern zuverlässig.
+- **Zustand = reines JSON:** Alles ist serialisierbar; Spielstände tragen eine Versionsnummer (`v`) und werden beim Laden migriert.
+- **Speicherung:** Phase 1: `localStorage` (laufendes Match). Karriere: IndexedDB (große Welt mit Hunderten Spielern und Historie), mit Export/Import als Datei. Kein Backend nötig; ein Konto-Sync wäre später optional.
+- **Performance:** Die Welt (~500 Spieler) wird pro Woche nur für anstehende Spiele simuliert; KI-Matches über `quicksim`, die Genauigkeit wird per Test gegen die volle Simulation abgesichert.
+- **Oberfläche:** Tabs im Football-Manager-Stil (Posteingang, Kalender, Spieler, Training, Welt/Rangliste, Finanzen, Ausrüstung, Historie); die Matchansicht gibt es bereits.
+
+## 9. Teststrategie
+
+- **Geometrie:** jede Ringgrenze, jedes Segment, Nachbarn, unabhängig von der Konstante geprüft.
+- **Regeln:** Bust (3 Fälle), Double-Out, Bull-Finish, Anwurfwechsel, Satz-/Matchende, nachträgliche Ablehnung von Würfen nach Matchende.
+- **Checkout:** Brute-Force-Bestätigung der 7 unmöglichen Finishs, jede Route summiert auf den Rest und endet auf Doppel.
+- **Wurfmodell:** Mittelwert/Streuung gegen die Erwartung (inkl. Konstanz-Faktor), Monotonie, Druckwirkung.
+- **Invarianten:** über viele simulierte Matches: Rest/Punkte stimmen je Leg, Aufnahmen wechseln sich ab, Legs/Sätze stimmen mit den Ergebnissen überein.
+- **Kalibrierung:** Average- und Doppelquoten-Bänder je Fähigkeitsstufe, Stärkeverhältnisse (der klar Bessere gewinnt > 90 %, gleich stark ≈ 50 %).
+- **Speichern:** ein geladenes Match spielt exakt gleich weiter.
+- **Mutationsprüfung** der Kernregeln (Bust-Regeln, Anwurf, Segmentreihenfolge, Statistik): Testlücken werden gestopft, sobald eine Mutation überlebt.
+
+## 10. Risiken und offene Punkte
+
+| Risiko | Gegenmaßnahme |
+|---|---|
+| Wurfmodell wirkt zu „glatt“ oder zu frustrierend | Kalibrierbänder im Test; Streuungsanzeige macht Verluste nachvollziehbar; weitere Realismus-Features (Bounce-outs, Müdigkeitskurven) in Phase 7 |
+| Welt mit Hunderten Spielern wird langsam | `quicksim`, Simulation nur für anstehende Spiele, Web-Worker bei Bedarf |
+| Balancing der Karriere (Zeit bis zur Spitze) | Zielwert: 10–15 Spielzeit-Jahre bis zur Nummer 1; Simulationsläufe „bester Verlauf / Durchschnitt / schlechter Verlauf“ im Test |
+| Rechtliches | ausschließlich fiktive Namen, Marken und Turniere |
+| Spielstand-Kompatibilität | Versionsnummer + Migrationstests ab der ersten Karriere-Version |
+
+**Annahmen, die du bestätigen solltest:** Sprache der Oberfläche ist Deutsch; eine Karriere dauert viele Jahre (Zeitraffer pro Woche mit Unterbrechung bei Ereignissen); das Spiel ist nicht für Mobilgeräte optimiert (Phase 7).
