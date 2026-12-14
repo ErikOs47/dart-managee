@@ -6,6 +6,8 @@ import {
 import { createRng } from '../core/rng.js';
 import { TRAINING } from '../core/player.js';
 import { knownShare } from '../core/checkout.js';
+import { rankTable, strengthRank, TOUR_CARDS } from '../core/ranking.js';
+import { COUNTRIES } from '../core/names.js';
 import { esc, fmt1 } from './dom.js';
 
 export const CAREER_KEY = 'darts:career';
@@ -14,9 +16,13 @@ const stars = (v) => '★'.repeat(Math.round(v / 20)) + '☆'.repeat(5 - Math.ro
 const signed = (n, d = 2) => `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d).replace('.', ',')}`;
 
 export class TrainingView {
-  constructor(root, career, { onSave, onExit, onPlay, opponents }) {
+  constructor(root, career, { onSave, onExit, onPlay, opponents, world, onWeeks }) {
     this.root = root;
     this.c = career;
+    this.world = world;     // Welt (Phase 3) oder null
+    this.onWeeks = onWeeks; // (n) → neue Welt: die Welt läuft mit jeder Trainingswoche mit
+    this.tab = 'training';
+    this.rows = 40;
     this.onSave = onSave;
     this.onExit = onExit;
     this.onPlay = onPlay;
@@ -35,6 +41,7 @@ export class TrainingView {
   }
 
   render() {
+    if (this.tab === 'welt' && this.world) return this.renderWorld();
     const p = this.p;
     const prev = this.preview();
     const injured = p.injuredWeeks > 0;
@@ -45,7 +52,7 @@ export class TrainingView {
       <main class="career">
         <header class="chead">
           <div><h1>${esc(p.name)}</h1><span class="muted">${ageY} Jahre · Woche ${this.c.week} · Ø ${fmt1(overall(p.ratings))}</span></div>
-          <div class="actions"><button data-act="menu">Zum Menü</button></div>
+          <div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div>
         </header>
         <div class="cgrid">
           <section class="panel">
@@ -123,6 +130,9 @@ export class TrainingView {
     else if (act === 'year') this.advance(52, true);
     else if (act === 'preset-balanced') this.setPlan(defaultPlan());
     else if (act === 'preset-rest') this.setPlan(Array(SLOTS_PER_WEEK).fill('rest'));
+    else if (act === 'tab-training') { this.tab = 'training'; this.render(); }
+    else if (act === 'tab-welt') { this.tab = 'welt'; this.render(); }
+    else if (act.startsWith('rows-')) { this.rows = Number(act.slice(5)); this.render(); }
     else if (act === 'play') this.onPlay(this.root.querySelector('#opp').value, this.root.querySelector('#fmt').value, this.c);
   }
 
@@ -130,14 +140,62 @@ export class TrainingView {
 
   // Zeitraffer hält an, sobald die Erschöpfung in den Verletzungsbereich kommt oder eine Verletzung eintritt.
   advance(n, careful = false) {
+    let played = 0;
     for (let i = 0; i < n; i++) {
       const r = playWeek(this.c);
       this.c = r.career;
       this.last = r.report;
+      played++;
       if (careful && (r.report.newInjury || r.report.fatigueAfter >= TRAINING.injuryFatigue)) break;
     }
     this.persist();
+    if (this.world && this.onWeeks) this.world = this.onWeeks(played);
     this.render();
+  }
+
+  tabs() {
+    if (!this.world) return '';
+    return `<button class="${this.tab === 'training' ? 'primary' : ''}" data-act="tab-training">Training</button><button class="${this.tab === 'welt' ? 'primary' : ''}" data-act="tab-welt">Welt</button>`;
+  }
+
+  renderWorld() {
+    const w = this.world;
+    const p = this.p;
+    const table = rankTable(w.players, w.ledger, w.week);
+    const byId = new Map(w.players.map((x) => [x.id, x]));
+    const country = (c) => COUNTRIES.find((k) => k.code === c)?.name ?? c;
+    const me = overall(p.ratings);
+    const sRank = strengthRank(w.players, p.ratings);
+    const cutoff = [...w.players].map((x) => overall(x.ratings)).sort((a, b) => b - a)[TOUR_CARDS - 1];
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+    const rows = table.slice(0, this.rows).map((r) => {
+      const x = byId.get(r.id);
+      return `<tr class="${r.tourCard ? '' : 'muted'}"><td>${r.rank}</td><td>${esc(x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td>${eur(r.money)}</td></tr>`;
+    }).join('');
+    const hist = [...w.history].reverse().slice(0, 8).map((h) => `<li>Jahr ${h.year}: <b>${esc(h.number1.name)}</b> (${eur(h.number1.money)})</li>`).join('');
+    const news = [...w.news].reverse().slice(0, 12).map((n) => `<li><span class="muted">W${n.week}</span> ${esc(n.text)}</li>`).join('');
+    this.root.innerHTML = `
+      <main class="career">
+        <header class="chead">
+          <div><h1>Welt</h1><span class="muted">Woche ${w.week} · ${w.players.length} aktive Spieler · Rangliste = Preisgeld der letzten 24 Monate</span></div>
+          <div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div>
+        </header>
+        <div class="cgrid">
+          <section class="panel wide">
+            <h3>Deine Stärke im Vergleich</h3>
+            <p>${esc(p.name)}: Ø <b>${fmt1(me)}</b> · Stärke-Rang <b>${sRank}</b> von ${w.players.length + 1} · Tourkarten-Grenze (Platz ${TOUR_CARDS} nach Stärke): Ø ${fmt1(cutoff)}${me >= cutoff ? ' <span class="up">→ Du bist stark genug für die Tourkarte.</span>' : ''}</p>
+            <p class="muted small">Teilnahme an Turnieren folgt mit Phase 4; bis dahin misst der Stärke-Rang, wo du in der Welt stündest.</p>
+          </section>
+          <section class="panel wide">
+            <h3>Weltrangliste</h3>
+            <table class="stats ranking"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Preisgeld 24 Mon.</th></tr></thead><tbody>${rows}</tbody></table>
+            <div class="actions"><button data-act="rows-40" ${this.rows === 40 ? 'disabled' : ''}>Top 40</button><button data-act="rows-128" ${this.rows === 128 ? 'disabled' : ''}>Tourkarten (128)</button><button data-act="rows-9999" ${this.rows > 128 ? 'disabled' : ''}>Alle</button></div>
+            <p class="muted small">Graue Zeilen haben keine Tourkarte (Platz ab ${TOUR_CARDS + 1}).</p>
+          </section>
+          <section class="panel"><h3>Nachrichten</h3><ul class="log">${news || '<li class="muted">Noch nichts passiert.</li>'}</ul></section>
+          <section class="panel"><h3>Nummer 1 der Jahre</h3><ul class="log">${hist || '<li class="muted">Erste Jahreswertung nach 52 Wochen.</li>'}</ul></section>
+        </div>
+      </main>`;
   }
 
   persist() { this.onSave(this.c); }

@@ -122,3 +122,5 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .rep { font-size: 13px; background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
 @media (max-width: 800px) { .cgrid { grid-template-columns: 1fr; } }
+.ranking td:nth-child(2), .ranking th:nth-child(2), .ranking td:nth-child(3), .ranking th:nth-child(3) { text-align: left; }
+.ranking td:first-child, .ranking th:first-child { color: var(--text); text-align: right; width: 40px; }

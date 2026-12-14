@@ -8,7 +8,7 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 |---|---|---|
 | **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
 | **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen) | **fertig, 112 Tests** |
-| 3 | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende | offen |
+| **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig, 154 Tests** |
 | 4 | Turniere: Formate, Qualifikation, Tourkarte, Kalender | offen |
 | 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
 | 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
@@ -88,7 +88,20 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Trainingsplan pro Woche:** Slots für Scoring, Doppel, Checkout, Konstanz, Mental, Kondition, Ruhe. Training erzeugt Erschöpfung; Erschöpfung senkt die „Frische“, die direkt in das Wurfmodell einfließt (`energy`). Zu wenig Ruhe → Verletzungs-/Formrisiko.
 - Entwicklung deterministisch aus Seed + Plan, damit sie testbar ist.
 
-## 5. Dynamische Welt (Phase 3)
+## 5. Dynamische Welt (Phase 3, umgesetzt: `world.js`, `ranking.js`, `quicksim.js`, `names.js`)
+
+**Umgesetzt:**
+
+- **Pool:** 480 fiktive Spieler aus 14 Länderpools (Silbennamen, einmalig). Start: Alter 16–44, Wert = Potenzial × `careerProgress(Alter)`; Spitze Ø ~97, Tourkarten-Grenze (Platz 128) ~71, Median ~63. Normale Talente 10–90; Wunderkinder (Talent 95–100) im Nachwuchs mit 0,4 % je Spieler ≈ eines in 5 Jahren.
+- **Entwicklung:** alle Spieler laufen jede Woche durch dieselbe `advanceWeek`-Logik wie der Mensch (Standardplan), die Welt altert also nach denselben Regeln.
+- **Wochenturnier „Pro Open“:** 128 Spieler, K.-o., 7 Runden (Legs zum Sieg 5/5/6/6/7/8/9), die 64 Bestplatzierten sind dabei, 64 Plätze werden unter allen gesund Gemeldeten gelost, Setzplätze 1–16 getrennt bis ins Achtelfinale. Preisgeld nach Ausscheiden (500 … 30 000 €, Summe je Turnier 214 000 €). Das ist die Quelle der Rangliste und wird in Phase 4 durch Kalender, Formate und Qualifikation ersetzt.
+- **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Top 128 = Tourkarte. 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
+- **Jahreswechsel (alle 52 Wochen):** Karriereende ab 36 (6 % je Jahr über 35, +6 % wenn weit unter dem Median, spätestens mit 48), Nachwuchs mit 16–18 füllt auf 480 auf, Nummer 1 des Jahres und Meldungen (Karriereenden der Top 50, Wunderkinder, neue Nummer 1) in `history`/`news`.
+- **Schnelles Modell (`quicksim.js`):** Leg-Gewinnchance aus der Stärkedifferenz (logit, Koeffizienten per Regression gegen die volle Simulation, `scripts/fit-quicksim.js`, R² 0,92), Anwurfvorteil wächst mit dem Niveau, Tagesform wie in der Engine, Matchablauf identisch. Die Regression unterschätzte den Vorteil des Stärkeren systematisch (Messfehler verwässert); Korrektur ×1,2. Test gegen die volle Simulation: Siegchance max. ~5 Prozentpunkte, Matchlänge max. ~4,5 % Abweichung. **Nicht mitkalibriert:** Konstanz (kein messbarer Leg-Effekt) und Checkout-Wissen.
+- **Spielstand:** Welt in `localStorage` (~340 KB), läuft mit jeder Trainingswoche mit. Der Mensch ist noch nicht Teil der Turniere (Phase 4); die Oberfläche zeigt seinen Stärke-Rang gegenüber der Welt. Rekordlisten und Rivalitäten folgen in Phase 6, hier gibt es nur die Jahres-Nummer-1.
+- **Leistung:** ~10 ms je Welt-Woche, ~200 ms für die Erzeugung inkl. Vorgeschichte.
+
+**Konzept (Ausgangsplanung):**
 
 - **Generierung:** mehrere hundert fiktive Spieler aus Länderpools mit fiktiven Namen, Talent/Potenzial-Verteilung, Stilprofilen (angelehnt an reale Spielertypen, keine echten Namen oder Marken).
 - **Jahreszyklus:** Nachwuchs tritt in niedrigen Ligen ein, alle altern, Karriereenden ab ~40 (wahrscheinlicher bei sinkender Form), Ranglistenwechsel.

@@ -4,6 +4,7 @@ import { OPPONENTS, START_LEVELS } from './core/opponents.js';
 import { MatchView, SAVE_KEY } from './ui/match-ui.js';
 import { esc } from './ui/dom.js';
 import { TrainingView, CAREER_KEY } from './ui/career-ui.js';
+import { createWorld, stepWorld } from './core/world.js';
 import { createCareer, toMatchPlayer, applyMatchResult } from './core/player.js';
 
 const app = document.getElementById('app');
@@ -21,6 +22,18 @@ function saveCareer(c) {
 }
 
 // Match-Ergebnis in den Entwicklungsspieler buchen (Erschöpfung, Erfahrung)
+const WORLD_KEY = 'darts:world';
+function loadWorld() {
+  try {
+    const raw = localStorage.getItem(WORLD_KEY);
+    const w = raw ? JSON.parse(raw) : null;
+    return w?.v === 1 ? w : null;
+  } catch { return null; }
+}
+function saveWorld(w) {
+  try { localStorage.setItem(WORLD_KEY, JSON.stringify(w)); } catch { /* Speicher voll/gesperrt */ }
+}
+
 function bookCareerMatch(match, human, opp) {
   const c = loadCareer();
   if (!c) return;
@@ -31,7 +44,11 @@ function openTraining() {
   view?.destroy();
   const career = loadCareer();
   if (!career) return menu();
+  let world = loadWorld() ?? createWorld({ seed: career.seed });
+  saveWorld(world);
   view = new TrainingView(app, career, {
+    world,
+    onWeeks: (n) => { for (let i = 0; i < n; i++) world = stepWorld(world).world; saveWorld(world); return world; },
     onSave: saveCareer,
     onExit: menu,
     opponents: OPPONENTS,
@@ -94,7 +111,10 @@ function menu() {
       <h1>Darts Manager</h1>
       <p class="sub">Phase 2 · Spielerentwicklung</p>
       <div class="card"><b>Karriere (Entwicklung)</b>
-        ${career ? `<p class="muted">${esc(career.player.name)} · ${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button><button class="ghost" id="career-new">Neue Karriere</button>` : `<label>Name<input id="career-name" value="Du" maxlength="24"></label><button class="primary" id="career-new">Karriere starten</button>`}
+        ${career ? `<p class="muted">${esc(career.player.name)} · ${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button>` : ''}
+        <label>Name<input id="career-name" value="${career ? '' : 'Du'}" placeholder="Du" maxlength="24"></label>
+        <label>Talent<select id="career-arch"><option value="random">Zufällig (selten Wunderkind)</option><option value="normal">Normales Talent (Start mit 18)</option><option value="prodigy">Wunderkind (Start mit 17, schon Spitze)</option></select></label>
+        <button class="${career ? 'ghost' : 'primary'}" id="career-new">${career ? 'Neue Karriere starten' : 'Karriere starten'}</button>
       </div>
       ${saved ? `<div class="card"><b>Laufendes Match</b><p class="muted">${esc(saved.match.players[0].name)} gegen ${esc(saved.match.players[1].name)}</p><button class="primary" id="resume">Fortsetzen</button></div>` : ''}
       <form class="card" id="setup">
@@ -111,7 +131,8 @@ function menu() {
   app.querySelector('#career-go')?.addEventListener('click', openTraining);
   app.querySelector('#career-new')?.addEventListener('click', () => {
     if (career && !confirm('Die laufende Karriere wird überschrieben. Fortfahren?')) return;
-    const name = app.querySelector('#career-name')?.value.trim() || career?.player.name || 'Du';
+    const name = app.querySelector('#career-name')?.value.trim() || 'Du';
+    localStorage.removeItem(WORLD_KEY); // neue Karriere = neue Welt
     saveCareer(createCareer({ name, seed: (Math.random() * 2 ** 31) >>> 0, archetype: app.querySelector('#career-arch')?.value ?? 'random' }));
     openTraining();
   });
