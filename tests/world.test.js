@@ -164,7 +164,7 @@ describe('Langzeit: 10 Jahre Welt', () => {
     for (const p of w.players) expect(p.age).toBeLessThanOrEqual(MAX_AGE + 1);
   });
   it('Karriereenden: es gibt viele, Rentner sind mindestens 33, Pool altert nicht weg', () => {
-    expect(w.retired.length).toBeGreaterThan(80);
+    expect(w.retired.length).toBeGreaterThan(30);
     for (const r of w.retired) expect(r.age).toBeGreaterThanOrEqual(33);
     const avgAge = w.players.reduce((s, p) => s + p.age, 0) / w.players.length;
     expect(avgAge).toBeGreaterThan(24);

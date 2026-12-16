@@ -182,12 +182,12 @@ describe('Alterung (persönliches Profil)', () => {
       expect(cumulativeDecay('scoring', aging.onset, aging)).toBe(0);
     }
   });
-  it('Alterskurven: Standardprofil verliert bis 57 über 20 Punkte, ein später/langsamer Dauerbrenner unter 8', () => {
-    expect(cumulativeDecay('scoring', 57, DEFAULT_AGING)).toBeGreaterThan(20);
-    expect(cumulativeDecay('scoring', 57, LATE)).toBeLessThan(8);
-    expect(cumulativeDecay('scoring', 45, EARLY)).toBeGreaterThan(cumulativeDecay('scoring', 45, DEFAULT_AGING) + 6);
+  it('Alterskurven: Standardprofil verliert bis 57 über 6 Punkte, ein später/langsamer Dauerbrenner unter 3', () => {
+    expect(cumulativeDecay('scoring', 57, DEFAULT_AGING)).toBeGreaterThan(6);
+    expect(cumulativeDecay('scoring', 57, LATE)).toBeLessThan(3);
+    expect(cumulativeDecay('scoring', 45, EARLY)).toBeGreaterThan(cumulativeDecay('scoring', 45, DEFAULT_AGING) + 3);
   });
-  it('ein 40-Jähriger (Standardprofil) verliert pro Jahr ~0,7 Scoring-Punkte ohne Training', () => {
+  it('ein 40-Jähriger (Standardprofil) verliert pro Jahr rund 0,3 Scoring-Punkte ohne Training', () => {
     const p = createPlayer({ age: 40, talent: 50, potential: 80, aging: DEFAULT_AGING, ratings: Object.fromEntries(ATTRS.map((a) => [a, 70])) });
     const { player } = simulateWeeks(p, plan(), 52, 1);
     expect(70 - player.ratings.scoring).toBeCloseTo(cumulativeDecay('scoring', 41, DEFAULT_AGING) - cumulativeDecay('scoring', 40, DEFAULT_AGING), 1);
@@ -197,7 +197,7 @@ describe('Alterung (persönliches Profil)', () => {
     const mk = (aging) => createPlayer({ age: 50, talent: 50, potential: 90, aging, ratings: Object.fromEntries(ATTRS.map((a) => [a, 85])) });
     const early = simulateWeeks(mk(EARLY), plan(), 52, 1).player.ratings.scoring;
     const late = simulateWeeks(mk(LATE), plan(), 52, 1).player.ratings.scoring;
-    expect(late).toBeGreaterThan(early + 1);
+    expect(late).toBeGreaterThan(early + 0.4);
   });
   it('Spielstände ohne Profil nutzen das Standardprofil', () => {
     const p = createPlayer({ age: 45, talent: 50, potential: 80, aging: DEFAULT_AGING, ratings: Object.fromEntries(ATTRS.map((a) => [a, 70])) });
@@ -206,13 +206,13 @@ describe('Alterung (persönliches Profil)', () => {
     expect(agingOf(legacy)).toEqual(DEFAULT_AGING);
     expect(advanceWeek(legacy, plan(), createRng(1)).player.ratings).toEqual(advanceWeek(p, plan(), createRng(1)).player.ratings);
   });
-  it('makeAging: Wertebereiche, Mittel ≈ 38, Talent verschiebt den Beginn um ~0,05 Jahre je Punkt, Streuung dominiert', () => {
+  it('makeAging: Wertebereiche, Mittel ≈ 40, Talent verschiebt den Beginn um ~0,05 Jahre je Punkt, Streuung dominiert', () => {
     const rng = createRng(1);
     const draw = (talent, n = 6000) => Array.from({ length: n }, () => makeAging(rng, talent));
     const mean = (a, k) => a.reduce((s, x) => s + x[k], 0) / a.length;
     const mid = draw(50);
     for (const a of mid) { expect(a.onset).toBeGreaterThanOrEqual(31); expect(a.onset).toBeLessThanOrEqual(54); expect(a.rate).toBeGreaterThanOrEqual(0.5); expect(a.rate).toBeLessThanOrEqual(1.8); }
-    expect(Math.abs(mean(mid, 'onset') - 38)).toBeLessThan(0.3);
+    expect(Math.abs(mean(mid, 'onset') - 40)).toBeLessThan(0.4);
     const hi = mean(draw(95), 'onset');
     const lo = mean(draw(5), 'onset');
     expect(hi - lo).toBeGreaterThan(3.8);
@@ -220,8 +220,8 @@ describe('Alterung (persönliches Profil)', () => {
     const sd = Math.sqrt(mid.reduce((s, a) => s + (a.onset - mean(mid, 'onset')) ** 2, 0) / mid.length);
     expect(sd).toBeGreaterThan(3); // individuelle Streuung ist größer als der Talenteffekt
     const late = mid.filter((a) => a.onset >= 45).length / mid.length;
-    expect(late).toBeGreaterThan(0.005);
-    expect(late).toBeLessThan(0.05);
+    expect(late).toBeGreaterThan(0.04);
+    expect(late).toBeLessThan(0.2);
   });
   it('createPlayer zieht das Profil aus dem Seed (reproduzierbar), ändert aber die Startwerte nicht', () => {
     expect(createPlayer({ seed: 7, talent: 60 }).aging).toEqual(createPlayer({ seed: 7, talent: 60 }).aging);

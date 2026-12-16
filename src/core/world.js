@@ -19,6 +19,7 @@ export const HUMAN_ID = 'me';
 export { seedOrder };
 export const WORLD_PRODIGY_CHANCE = 0.004; // pro Nachwuchsspieler (Wunderkinder sind echte Ausnahmen)
 export const MAX_AGE = 70; // harte Obergrenze; reale Spieler hören meist früher auf, wenn sie nicht mehr mithalten
+export const RETIRE = { scale: 2 }; // Stellschraube: Karriereende-Neigung insgesamt
 const NEWS_KEEP = 80;
 const RESULTS_KEEP = 60;
 
@@ -32,7 +33,7 @@ const lerpTable = (x, t) => {
 /** Anteil des Potenzials, den ein Spieler dieses Alters im Aufbau erreicht hat; der Abbau kommt aus dem Alterungsprofil. */
 export const careerProgress = (age) => lerpTable(age, [[16, 0.5], [17, 0.58], [18, 0.65], [20, 0.75], [22, 0.84], [26, 0.94], [30, 0.99], [34, 1], [90, 1]]);
 
-const AGE_BANDS = [[16, 19, 18], [20, 25, 27], [26, 31, 28], [32, 37, 16], [38, 44, 8], [45, 54, 4], [55, 66, 0.6]]; // [von, bis, Gewicht]
+const AGE_BANDS = [[16, 19, 18], [20, 25, 27], [26, 31, 28], [32, 37, 16], [38, 44, 10], [45, 54, 7], [55, 66, 1.5]]; // [von, bis, Gewicht]
 function sampleAge(rng) {
   const total = AGE_BANDS.reduce((t, b) => t + b[2], 0);
   let x = rng.next() * total;
@@ -159,8 +160,8 @@ function settle(world, week, players, done, { quiet = false } = {}) {
 export function retireChance(age, rank) {
   if (age >= MAX_AGE) return 1;
   if (age < 33) return 0;
-  const level = rank <= 16 ? 0.01 : rank <= 64 ? 0.025 : rank <= 128 ? 0.05 : rank <= 256 ? 0.1 : 0.15;
-  return clamp(level * (0.3 + 0.12 * (age - 33)), 0, 0.6);
+  const level = rank <= 16 ? 0.004 : rank <= 64 ? 0.01 : rank <= 128 ? 0.02 : rank <= 256 ? 0.08 : 0.12;
+  return clamp(level * RETIRE.scale * (0.3 + 0.12 * (age - 33)), 0, 0.6);
 }
 
 /** Jahreswechsel: Karriereenden und Nachwuchs (der Mensch bleibt). Gibt { world, retired, news } zurück. */

@@ -31,8 +31,10 @@ export const TRAINING = {
   injuryFatigue: 70,     // ab hier steigt das Verletzungsrisiko
   injuryMaxChance: 0.12, // pro Woche bei Erschöpfung 100
   // Alterung (siehe makeAging): Abbau je Jahr = Tempo · (decayBase + decayGrowth · Jahre seit Beginn)
-  decayBase: 0.45,       // Punkte pro Jahr direkt nach Beginn des Abbaus
-  decayGrowth: 0.10,     // zusätzlich je Jahr seit Beginn: der Abbau beschleunigt sich langsam
+  onsetMean: 40,         // mittlerer Beginn des Abbaus (Alter), Streuung onsetSd
+  onsetSd: 4,
+  decayBase: 0.30,       // Punkte pro Jahr direkt nach Beginn des Abbaus
+  decayGrowth: 0.03,     // zusätzlich je Jahr seit Beginn: der Abbau beschleunigt sich langsam
   cleverShift: 6,        // Mental/Checkout bauen erst so viele Jahre später ab …
   cleverRate: 0.7,       // … und langsamer
   // Streuung der Entwicklung (Mittelwert jeweils neutral)
@@ -57,7 +59,7 @@ export const agingOf = (player) => player.aging ?? DEFAULT_AGING;
  * Seltene Extreme (spät + langsam) ergeben Dauerbrenner, die jenseits der 50 noch Weltklasse spielen.
  */
 export function makeAging(rng, talent = 50) {
-  const onset = clamp(38 + (talent - 50) * 0.05 + rng.gauss() * 3.5, 31, 54);
+  const onset = clamp(TRAINING.onsetMean + (talent - 50) * 0.05 + rng.gauss() * TRAINING.onsetSd, 31, 54);
   const rate = clamp(Math.exp(rng.gauss() * 0.3), 0.5, 1.8);
   return { onset: Math.round(onset * 10) / 10, rate: Math.round(rate * 100) / 100 };
 }
