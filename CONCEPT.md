@@ -7,9 +7,9 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 | Phase | Inhalt | Stand |
 |---|---|---|
 | **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
-| 2 | Spielerentwicklung (Attribute, Training, Erschöpfung) | offen |
-| 3 | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende | offen |
-| 4 | Turniere: Formate, Qualifikation, Tourkarte, Kalender | offen |
+| **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen, individuelle Eigenschaften) | **fertig, 195 Tests (mit Phase 3)** |
+| **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig** |
+| **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig, 233 Tests (Reise/Kosten gehören zu Phase 5)** |
 | 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
 | 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
 | 7 | Feinschliff: Balancing, Onboarding, Mobil, Performance | offen |
@@ -66,14 +66,53 @@ Alles wird aus den Aufnahmen abgeleitet (keine zweite Buchführung): 3-Dart-Aver
 
 Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellipse um das Ziel, Trefferchancen je Feld (Monte-Carlo mit festem Seed), Bust-Risiko, Checkout-Chance, Checkout-Hilfe, Verfassung (Form, Druck, Müdigkeit). Automatische Simulation für Aufnahme, Leg oder Match; Tempo einstellbar bis „Sofort“. Spielstand wird nach jedem Dart gespeichert und kann fortgesetzt werden.
 
-## 4. Spielerentwicklung (Phase 2)
+## 4. Spielerentwicklung (Phase 2, umgesetzt: `core/player.js`)
+
+**Umgesetzt (Parameter in `TRAINING`, alles getestet):**
+
+- Ertrag je Einheit = 0,12 · Talent (0,5–1,5) · Alter (1,35 mit 16 → 0,3 mit 33 → 0,05 ab 38) · Stufe (1 − Wert/150) · Potenzial-Luft (0 am Potenzial, voll ab 15 Punkten Abstand) · Frische (bis 30 Erschöpfung voll, bei 100 nur 20 %) · Erfahrung (nur Mental/Checkout, bis ×2). Jede weitere Einheit derselben Art in einer Woche zählt ×0,85. Die Oberfläche zeigt die Faktoren als Tooltip.
+- Erschöpfung: +9 je Einheit (Ausdauer +12), −16 je Ruhe, −12 Grundregeneration (+ bis 6 durch Ausdauer). 5 Einheiten + 2 Ruhetage halten die Frische; 6 + 1 überlasten. Matches kosten 2 + 0,9 je Leg.
+- Verletzung: ab Erschöpfung 70 steigend bis 12 % pro Woche (Ältere etwas mehr); 1–6 Wochen Pause, in der alles Ruhe ist.
+- Alterung (**persönliches Profil**, `makeAging`): Jeder Spieler hat einen Beginn (`onset`, Mittel 40, Streuung 4, Bereich 31–54; Standardprofil für Altstände 38/1) und ein Tempo (`rate`, lognormal um 1, Bereich 0,5–1,8). Talent verschiebt den Beginn leicht (+0,05 Jahre je Punkt über 50, Talent 95 ≈ +2 Jahre); die individuelle Streuung ist größer als dieser Effekt. Abbau je Jahr = Tempo · (0,30 + 0,03 · Jahre seit Beginn) Punkte, also langsam beschleunigend. Mental und Checkout beginnen 6 Jahre später und bauen mit 0,7 des Tempos ab. Beispiele: Standardprofil (38/1) verliert bis 57 etwa 11 Punkte (Ø 90 → ~79); ein früher, schneller Abbauer (33/1,5) etwa 24; „spät und langsam“ (47/0,6) nur ~3 Punkte, ein Dauerbrenner, der jenseits der 50 Weltklasse bleibt. Spielstände ohne Profil nutzen 38/1. Das Talent-Verhältnis ist eine Annahme des Spiels, kein Messwert.
+- Erfahrung: Match gegen stärkere Gegner bis ×2,5, schwächere ×0,2, Sieg ×1,2.
+- Checkout-Wissen (`checkout.js`, `ai.js`): Der Spieler kennt 25 % + 85 % · Wissen/100 der Finishs, geordnet nach Schwierigkeit; direkte Doppel kennt jeder. Unbekannte Wege spielt er nicht, er bereitet auf einen bekannten Rest vor.
+- Zufall pro Woche aus (Seed, Woche): Neuladen ändert nichts. Entwicklungsspielstand `{ v, seed, week, player, plan, log }`.
+- **Persönliche Eigenschaften** (`makeTraits`, alle aus dem Seed gezogen, Mittel neutral, damit die Streuung das Balancing nicht verschiebt; `tests/individuality.test.js`):
+  - *Reife* (−4 … +5): staucht/streckt die Lernkurve in der Zeit (Frühentwickler lernen schneller und sind früher fertig, Spätzünder langsamer und länger; gleiches Potenzial, anderer Zeitplan).
+  - *Veranlagung je Attribut* (0,6–1,6): Doppel-, Scoring- oder Kopftyp; skaliert den Ertrag genau um den Faktor.
+  - *Obergrenze je Attribut* (Potenzial ± bis 8): Stärken und Schwächen im Endniveau.
+  - *Erholung* (0,8–1,25) und *Verletzungsanfälligkeit* (0,5–2): der Standardplan trägt nur durchschnittliche Erholer; „Empfohlener Plan“ passt die Zahl der Einheiten an.
+  - *Sprunghaftigkeit* (0,6–1,6) steuert die Wochenstreuung des Ertrags (lognormal, Mittel 1), dazu seltene *Durchbrüche* (0,5 % je trainiertem Attribut und Woche, +1 bis +2,5 Punkte).
+  - *Verletzungsdauer:* meist 1–6 Wochen, 8 % schwer (8–30 Wochen).
+  - *Formkurve* (AR(1), Streuung ≈ 2 Punkte, Mental beruhigt): gute und schlechte Phasen über Wochen, wirkt in Match und schnellem Modell als Fähigkeitspunkte.
+  - *Druckverhalten* (0,7–1,4, Faktor auf den Druckabzug), *Matchverschleiß* (0,8–1,3, Müdigkeit im Match und Erschöpfung danach), *Lernanlage* (0,7–1,4, Erfahrung aus Matches). Das schnelle Modell (`quicksim.js`) kennt diese drei nicht (nicht mitkalibriert).
+  - *Alterungsprofil* (Beginn, Tempo), siehe oben.
+- Kalibrierung (Empfohlener Plan, 150 Seeds je Talent, Ø Stärke mit 22 / 26 / 30 / 34 Jahren; in Klammern p10–p90): Talent 90/97: 66 / 81 / 87 / 89 (mit 26: 75–87); Talent 75/92: 64 / 77 / 83 / 85 (72–83); Talent 50/75: 59 / 67 / 70 / 71. Ein Spieler mit gleichem Talent kann also mit 26 um ~10 Punkte besser oder schlechter sein als sein Nachbar. Die Mittel liegen ~2 Punkte unter dem Stand vor der Streuung (Obergrenzen und Fünf-gegen-Vier-Einheiten-Pläne bremsen im Mittel leicht).
+- Startniveau hängt vom Talent ab (Ø ~31 bei Talent 40, ~46 bei 90). **Wunderkinder** (Talent 95–100, Potenzial 97–99, Start mit 17 bei Ø 80–90, ~3 % der zufälligen Karrieren, auch wählbar) bilden reale Fälle wie Littler ab, der mit 16/17 Weltspitze war; sie erreichen mit 19 Ø > 85.
+- Oberfläche: Spieler-/Trainingsansicht (Plan, Vorschau, Zeitraffer bis Überlastung) und Match mit Rückwirkung (Frische, Erfahrung).
+
+**Konzept (Ausgangsplanung):**
 
 - **Attribute (0–100):** Scoring, Doppel, Checkout-Wissen, Konstanz, Mental, Ausdauer. Der Wurf nutzt bereits Scoring, Doppel, Konstanz, Mental, Ausdauer; Checkout-Wissen steuert in Phase 2 die Wegwahl (der Spieler kennt die Wege nur so gut, wie sein Wert erlaubt).
 - **Talent, Potenzial, Alter, Erfahrung:** Potenzial begrenzt jedes Attribut; Wachstum ist am stärksten bei hohem Talent und jungem Alter, Abbau ab etwa 35 (Mental/Checkout später als Scoring/Doppel). Erfahrung kommt aus Matches gegen stärkere Gegner.
 - **Trainingsplan pro Woche:** Slots für Scoring, Doppel, Checkout, Konstanz, Mental, Kondition, Ruhe. Training erzeugt Erschöpfung; Erschöpfung senkt die „Frische“, die direkt in das Wurfmodell einfließt (`energy`). Zu wenig Ruhe → Verletzungs-/Formrisiko.
 - Entwicklung deterministisch aus Seed + Plan, damit sie testbar ist.
 
-## 5. Dynamische Welt (Phase 3)
+## 5. Dynamische Welt (Phase 3, umgesetzt: `world.js`, `ranking.js`, `quicksim.js`, `names.js`)
+
+**Umgesetzt:**
+
+- **Pool:** 480 fiktive Spieler aus 14 Länderpools (Silbennamen, einmalig). Start: Alter 16–66, Wert = Potenzial × `careerProgress(Alter)` (bis 34, danach flach) minus bisheriger Abbau nach Alterungsprofil; Auswahleffekt: wer mit 40+ noch spielt, hat meist ein günstiges Profil, ab 45 auch mehr Talent; Spitze Ø ~97, Tourkarten-Grenze (Platz 128) ~71, Median ~63. Normale Talente 10–90; Wunderkinder (Talent 95–100) im Nachwuchs mit 0,4 % je Spieler ≈ eines in 5 Jahren.
+- **Entwicklung:** alle Spieler laufen jede Woche durch dieselbe `advanceWeek`-Logik wie der Mensch (Standardplan), die Welt altert also nach denselben Regeln.
+- **Turniere:** seit Phase 4 nach Kalender (siehe Abschnitt 6); Phase 3 hatte ein einziges Wochenturnier „Pro Open“.
+- **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Tourkarte = Top 112 + Q-School-Karten (zusammen 128). 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
+- **Jahreswechsel (alle 52 Wochen):** Karriereende hängt am Rang, nicht nur am Alter (`retireChance`): Basis 0,8 % (Top 16), 2 %, 4 %, 16 %, 24 % (ab Platz 257) je Jahr (Tabellenwerte 0,4/1/2/8/12 % mal `RETIRE.scale` = 2), mal (0,3 + 0,12 · (Alter − 33)); unter 33 nie, spätestens mit 70. Wer vorne mithält, spielt weiter (Top-16-Spieler mit 55: ~2 % je Jahr), wer abgehängt ist, hört bald auf. Nachwuchs mit 16–18 füllt auf 480 auf, Nummer 1 des Jahres und Meldungen (Karriereenden der Top 50, Wunderkinder, neue Nummer 1) in `history`/`news`.
+- **Schnelles Modell (`quicksim.js`):** Leg-Gewinnchance aus der Stärkedifferenz (logit, Koeffizienten per Regression gegen die volle Simulation, `scripts/fit-quicksim.js`, R² 0,92), Anwurfvorteil wächst mit dem Niveau, Tagesform wie in der Engine, Matchablauf identisch. Die Regression unterschätzte den Vorteil des Stärkeren systematisch (Messfehler verwässert); Korrektur ×1,2. Test gegen die volle Simulation: Siegchance max. ~5 Prozentpunkte, Matchlänge max. ~4,5 % Abweichung. **Nicht mitkalibriert:** Konstanz (kein messbarer Leg-Effekt) und Checkout-Wissen.
+- **Spielstand:** Welt in `localStorage` (~340 KB), läuft mit jeder Trainingswoche mit. Der Mensch ist seit Phase 4 Weltspieler (`id 'me'`). Welt-Version 2 (ältere Spielstände werden verworfen); mit laufender Turnierwoche kommen bis ~50 KB Sitzung dazu. Rekordlisten und Rivalitäten folgen in Phase 6, hier gibt es nur die Jahres-Nummer-1.
+- **Altersverteilung (Simulation, Mittel aus 2–3 Seeds, Tourkarten-Feld = Top 128; nachjustiert nach Phase 4):** Start 6 % ab 50, Jahre 4–14 etwa 27 % ab 40, 12 % ab 45, 5 % ab 50 (Top 64: 6–7 % ab 50); eingeschwungen (Jahre 12–24) etwa 40 % ab 40, 21 % ab 45, 8 % ab 50, 3,6 % ab 54 (Top 64: ~10 % ab 50); Poolalter Ø ~30. Vorher (Abbau 0,45 + 0,10/Jahr, Beginn Ø 38): 2 % ab 50 in den ersten Jahren. Das Vorbild liegt höher (WM 2026: die zehn ältesten von 128 Startern mindestens 54, also ≥ 8 % ab 54); 54+ erreicht das Modell nur mit rund der Hälfte. Stellschrauben: `TRAINING.onsetMean/onsetSd/decayBase/decayGrowth` (Beginn Ø 40 ± 4, Abbau 0,30 + 0,03 je Jahr seit Beginn, mal persönliches Tempo), `RETIRE.scale` (Faktor 2 auf die Tabellenwerte, siehe oben), Altersbänder der Startwelt. Die Zahlen sind Modellwerte, an keine Statistik kalibriert.
+- **Leistung:** ~17 ms je Welt-Woche (mehrere Turniere), ~250 ms für die Erzeugung inkl. Vorgeschichte.
+
+**Konzept (Ausgangsplanung):**
 
 - **Generierung:** mehrere hundert fiktive Spieler aus Länderpools mit fiktiven Namen, Talent/Potenzial-Verteilung, Stilprofilen (angelehnt an reale Spielertypen, keine echten Namen oder Marken).
 - **Jahreszyklus:** Nachwuchs tritt in niedrigen Ligen ein, alle altern, Karriereenden ab ~40 (wahrscheinlicher bei sinkender Form), Ranglistenwechsel.
@@ -81,12 +120,33 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Rangliste:** Preisgeld der letzten 24 Monate (wie im Profidarts üblich); ergänzend Tourkarten-Rangliste. Historische Rekorde (höchster Average, Neun-Darter, Titel) werden fortlaufend gespeichert.
 - **Rivalitäten:** entstehen aus Häufigkeit und Enge der Duelle sowie Titelkämpfen; wirken auf Druck (Mental-Probe) und auf Medien/Sponsoren.
 
-## 6. Karriere und Turniere (Phase 4)
+## 6. Karriere und Turniere (Phase 4, umgesetzt: `tournament.js`, `calendar.js`, `world.js`)
 
-- **Stufen:** Amateur (Kneipe/Liga) → Semiprofi (Regional-/Nationalturniere, Qualifikation) → Profi (Tourkarte, Pro Tour) → Weltspitze (Majors, WM).
-- **Turnierformate:** K.-o.-Baum, Gruppenphase + K.-o., Ligaformat; Setups pro Runde (z. B. Legs in frühen Runden, Sätze im Finale). Qualifikationsturniere mit Tourkarten-Plätzen; Setzung nach Rangliste; Auslosung per Seed.
-- **Kalender:** Wochenraster mit Terminen, Reisezeit/-kosten, Konflikte zwischen Turnieren; der Spieler wählt Teilnahmen (Anmeldung, Qualifikation).
-- Fiktive Turniernamen und -marken. WM mit großem Feld (Setzliste + Qualifikanten).
+**Umgesetzt:**
+
+- **Formate (`tournament.js`):** K.-o. (beliebige Feldgröße, Freilose für die Topgesetzten, Standardbaum), Gruppen + K.-o. (Gruppen à 4, Setztöpfe, die ersten zwei kommen weiter, Kreuzpaarung), Liga (jeder gegen jeden, Tabelle nach Punkten, Legdifferenz). Legs und Sätze je Runde nach Abstand zum Finale (WM: Sätze 3 … 7). Preisgeld nach Ausscheiden bzw. Tabellenplatz; vorzeitiges Ende (`stopAfter`) für Qualifikationen. Der Zustand ist JSON; KI-Spiele laufen über das schnelle Modell (Seed je Turnier und Runde), das Spiel des Menschen bleibt offen (`pending`), bis sein Ergebnis gemeldet oder simuliert wird.
+- **Kalender (`calendar.js`), 52 Wochen, pro Woche tritt jeder höchstens einmal an (Besetzung nach Bedeutung, WM zuerst):**
+
+| Turnier | Feld | Teilnahme | Format / Besonderheit |
+|---|---|---|---|
+| Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen: first to 3 (Runde 1–2), 4 (Runde 3–4), 5, 6, im Finale 7; Satz = first to 3 Legs; Siegprämie 500 000 € |
+| WM-Qualifikation (Woche 50) | 128 | Rang 33 bis ~160 | 2 Runden, die 32 Sieger fahren zur WM |
+| Grand Slam (Woche 21) | 32 | Rang 1–32 | 8 Gruppen à 4 (first to 5 Legs), dann K.-o. first to 10 / 13 / 16 / 16 Legs |
+| Matchplay-Meisterschaft (Woche 27) | 32 | Rang 1–32 | K.-o. nur Legs: first to 10, 11, 16, 17, 18 |
+| Liga der Besten (Woche 31) | 8 | Rang 1–8 | Liga (first to 6 Legs), Play-offs der Top 4: Halbfinale first to 10, Finale first to 11 |
+| Premier Open (5 × im Jahr) | 32 | Rang 1–32 | K.-o. |
+| Pro Open (fast wöchentlich) | 128 | Tourkarte (oder Rang ≤ 150) | K.-o., 7 Runden |
+| Q-School (Woche 2) | 128 | ohne Tourkarte (gelost) | 4 Runden, die 8 Viertelfinalisten erhalten eine Karte für 104 Wochen |
+| Challenge Cup (gerade Wochen) | 64 | ohne Karte, Rang ≤ 220 | K.-o. |
+| Amateur Open (wöchentlich) | 64 | ohne Karte | K.-o., Sieger 2 000 € |
+
+  Stufen ergeben sich aus dem Rang (Amateur → Nachwuchs → Profi → Premier/Major → WM). Bei Ausfällen rücken KI-Spieler in Rang-Turnieren nach; der Mensch braucht den Rang im Eintrag.
+- **Reales Vorbild (Quellen):** WM-Sätze nach [Sky Sports](https://www.skysports.com/darts/news/12288/13474781/world-darts-championship-2026-dates-format-how-to-watch-and-favourites-who-can-challenge-luke-littler) (ESPN nennt für Runde 3/4 teils andere Werte); Premier League (Liga best of 11, Play-off-Halbfinale best of 19, Finale best of 21) nach [ESPN](https://africa.espn.com/darts/story/_/id/47538578/premier-league-darts-2026-explained-schedule-results-table-how-watch-prize-money-format-venues-dates-more); Grand Slam (Gruppen first to 5, zweite Runde first to 10) nach [AOL](https://www.aol.com/sports/grand-slam-darts-prize-money-163358197.html); Matchplay (10/11/16/17/18 Legs) nach der Ausgabe 2024 laut Wikipedia/ESPN, Jahre weichen ab. **Geschätzt, nicht belegt:** Legs der Grand-Slam-Runden ab Viertelfinale, Pro Open, Premier Open, Challenge Cup, Amateur Open, Q-School. **Entscheidungssatz (WM):** zwei Legs Vorsprung nötig (Quelle: [Dartscorner](https://www.dartscorner.co.uk/blogs/darts-fun/world-darts-championship), `format.js`); angenommen ist Sudden Death bei Gleichstand auf Satzlegs + 2 (bei first to 3: 5:5), der genaue Wert ist nicht belegt. Gilt im Match, im schnellen Modell und im Druckmodell. **Bewusst weggelassen:** Double-in (World Grand Prix).
+- **Der Mensch in der Welt:** Weltspieler `me` (`human: true`), von der Welt nicht entwickelt oder pensioniert; die Karriere ist die Quelle der Werte (`syncHuman`). Er startet nur in Turnieren, für die er sich angemeldet hat (`enterEvent`, eine Anmeldung je Woche) und für die er nach Rang/Tourkarte berechtigt und gesund ist (`humanCalendar` liefert den Grund bei Ablehnung).
+- **Ablauf einer Woche:** Training der Karriere → `stepWorld`: KI entwickelt sich, alle Turniere laufen; hat der Mensch ein Spiel, hält die Woche an (`world.session` speichert das laufende Turnier, übersteht Neuladen). `resolveHumanMatch` setzt mit seinem Ergebnis (selbst gespielt im Matchbildschirm oder „Simulieren“) fort, bis zum nächsten Spiel oder Wochenende. Jedes Turnierspiel kostet Frische und gibt Erfahrung wie ein Match.
+- **Oberfläche:** Reiter Kalender (zehn Wochen voraus, Anmelden/Abmelden mit Begründung, letzte Ergebnisse), Panel „Turnierspiel wartet“ im Training, eigene Zeile in der Weltrangliste hervorgehoben.
+- **Bewusst nicht in Phase 4:** Reisezeit und -kosten, Startgelder, Sponsoren (Phase 5). Das schnelle Modell kennt Druck, Verschleiß und Konstanz nicht.
+- **Nicht kalibriert:** Preisgelder und Feldgrößen sind Modellwerte, nicht an reale Turniere angelehnt (außer der WM-Grundstruktur). Q-School-Karten, WM-Qualifikation und die Zahl der Kartenplätze sind vereinfacht.
 
 ## 7. Ökonomie und Ausrüstung (Phase 5)
 
@@ -111,6 +171,8 @@ src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
   ai.js         Zielwahl der KI mit Stilprofil
   stats.js      Statistik aus den Aufnahmen
   sim.js        automatische Simulation
+  tournament.js Turnierformate (K.-o., Gruppen, Liga) als JSON-Zustandsmaschine
+  calendar.js   Turnierkalender, Berechtigung, Feldbesetzung
   opponents.js  Gegnerprofile (Phase 1: handgebaut)
 src/ui/         Darstellung, steuert nur die Engine
 tests/          Vitest

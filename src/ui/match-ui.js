@@ -22,12 +22,15 @@ function specFromLabel(l) {
 const formWord = (f) => (f <= -6 ? 'sehr schwach' : f <= -2.5 ? 'schwach' : f < 2.5 ? 'normal' : f < 6 ? 'gut' : 'sehr gut');
 
 export class MatchView {
-  constructor(root, match, { human = 0, onExit, onRematch } = {}) {
+  constructor(root, match, { human = 0, onExit, onRematch, onFinished, meta = null } = {}) {
     this.root = root;
     this.m = match;
     this.human = human;
     this.onExit = onExit;
     this.onRematch = onRematch;
+    this.onFinished = onFinished; // einmal nach Matchende: (match, human) → z. B. Erfahrung/Erschöpfung buchen
+    this.meta = meta;             // wird mit dem Spielstand gespeichert (z. B. { career: true })
+    this.reported = false;
     this.opts = { snap: true, help: true, speed: 'normal' };
     this.aim = null;
     this.analysis = null;
@@ -241,7 +244,7 @@ export class MatchView {
   save() {
     try {
       if (this.m.finished) localStorage.removeItem(SAVE_KEY);
-      else localStorage.setItem(SAVE_KEY, JSON.stringify({ match: this.m.toJSON(), human: this.human }));
+      else localStorage.setItem(SAVE_KEY, JSON.stringify({ match: this.m.toJSON(), human: this.human, meta: this.meta }));
     } catch { /* Speicher voll/gesperrt: Spiel läuft weiter */ }
   }
 
@@ -258,7 +261,7 @@ export class MatchView {
   scoreHtml() {
     const m = this.m;
     const st = m.statsLive;
-    const fmtLabel = m.format.setsToWin > 1 ? `Sätze: erster auf ${m.format.setsToWin} · Satz: erster auf ${m.format.legsToWinSet} Legs` : `Erster auf ${m.format.legsToWinSet} Legs`;
+    const fmtLabel = m.format.setsToWin > 1 ? `Sätze: erster auf ${m.format.setsToWin} · Satz: erster auf ${m.format.legsToWinSet} Legs${m.format.twoClear ? ' · Entscheidungssatz: zwei Legs Vorsprung' : ''}` : `Erster auf ${m.format.legsToWinSet} Legs`;
     const card = (p) => {
       const active = !m.finished && m.current === p;
       const darts = active ? m.turn.darts : (m.lastTurn && m.lastTurn.player === p ? m.lastTurn.darts : []);
@@ -364,6 +367,7 @@ export class MatchView {
   finish() {
     this.save();
     clearTimeout(this.timer);
+    if (!this.reported) { this.reported = true; this.onFinished?.(this.m, this.human); }
     const m = this.m;
     const st = m.stats;
     const end = this.root.querySelector('#end');

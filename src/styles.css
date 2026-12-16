@@ -97,3 +97,38 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .endcard p { margin: 0; color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) { .dart:not(.faded) circle { animation: none; } .banner { transition: none; } }
+
+/* Entwicklung (Phase 2) */
+.menu input { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px; font: inherit; color: var(--text); }
+.career { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.chead { display: flex; justify-content: space-between; align-items: end; margin-bottom: 12px; }
+.chead h1 { margin: 0; font-size: 28px; }
+.cgrid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; align-items: start; }
+.cgrid .wide { grid-column: 1 / -1; }
+.small { font-size: 13px; margin: 0; }
+.arow { display: grid; grid-template-columns: 90px 1fr 36px 56px; align-items: center; gap: 8px; font-size: 14px; }
+.arow b { text-align: right; font-variant-numeric: tabular-nums; }
+.arow em { font-style: normal; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+.arow .up { color: var(--accent); }
+.mbar { position: relative; height: 10px; background: var(--panel2); border-radius: 5px; overflow: visible; }
+.mbar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 5px; }
+.mbar.gold i { background: var(--gold); }
+.mbar u { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); text-decoration: none; }
+.vmeter { display: grid; grid-template-columns: 80px 1fr 32px; align-items: center; gap: 8px; font-size: 14px; }
+.vmeter b { text-align: right; }
+.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.slots label { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }
+.slots select { font-size: 14px; color: var(--text); width: 100%; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rep { font-size: 13px; background: var(--panel2); border-radius: 8px; padding: 8px 10px; }
+@media (max-width: 800px) { .cgrid { grid-template-columns: 1fr; } }
+.ranking td:nth-child(2), .ranking th:nth-child(2), .ranking td:nth-child(3), .ranking th:nth-child(3) { text-align: left; }
+.ranking td:first-child, .ranking th:first-child { color: var(--text); text-align: right; width: 40px; }
+
+/* Phase 4: Kalender, offene Turnierspiele, eigene Zeile in der Rangliste */
+.panel.pending { border-color: var(--accent, #d4a017); }
+.ranking tr.me td { font-weight: 700; background: rgba(212, 160, 23, 0.18); }
+table.cal td { vertical-align: top; padding: 6px 8px; text-align: left; }
+table.cal ul.log { margin: 0; padding: 0; list-style: none; }
+table.cal ul.log li { margin-bottom: 8px; }
+.nowrap { white-space: nowrap; }

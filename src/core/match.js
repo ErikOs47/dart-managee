@@ -7,6 +7,7 @@ import { hitAt } from './board.js';
 import { sampleThrow } from './throw.js';
 import { canCheckout } from './checkout.js';
 import { computeStats } from './stats.js';
+import { isDecidingSet, setWon, normalizeFormat } from './format.js';
 
 export const FORMATS = {
   legs3: { label: 'Erster auf 3 Legs', setsToWin: 1, legsToWinSet: 3 },
@@ -25,12 +26,13 @@ export class Match {
   constructor({ players, format, seed = 1, firstThrower = 0, startScore = 501 }) {
     if (players.length !== 2) throw new Error('Ein Match braucht genau zwei Spieler');
     this.players = players;
-    this.format = { setsToWin: format.setsToWin, legsToWinSet: format.legsToWinSet };
+    this.format = normalizeFormat(format);
     this.startScore = startScore;
     this.firstThrower = firstThrower;
     this.rng = createRng(seed);
     // Tagesform: Fähigkeitspunkte, schwankt stärker bei geringer Konstanz
-    this.forms = players.map((p) => this.rng.gauss() * (2 + 8 * (1 - p.ratings.consistency / 100)));
+    // + Formkurve (player.formTrend): gute/schlechte Phase aus den Wochen vor dem Match
+    this.forms = players.map((p) => this.rng.gauss() * (2 + 8 * (1 - p.ratings.consistency / 100)) + (p.formTrend ?? 0));
     this.sets = [0, 0];
     this.legs = [0, 0]; // Legs im laufenden Satz
     this.setIndex = 0;
@@ -91,10 +93,11 @@ export class Match {
   pressureFor(p) {
     const o = 1 - p;
     const left = p === this.current ? this.dartsLeft : 3;
-    const { setsToWin, legsToWinSet } = this.format;
-    const winsSet = this.legs[p] + 1 === legsToWinSet;
+    const { setsToWin } = this.format;
+    const deciding = isDecidingSet(this.sets, this.format);
+    const winsSet = setWon(this.legs[p] + 1, this.legs[o], this.format, deciding);
     const winsMatch = winsSet && this.sets[p] + 1 === setsToWin;
-    const oppSet = this.legs[o] + 1 === legsToWinSet;
+    const oppSet = setWon(this.legs[o] + 1, this.legs[p], this.format, deciding);
     const oppMatch = oppSet && this.sets[o] + 1 === setsToWin;
 
     // Lage im Match (wirkt voll erst in der Endphase des Legs)
@@ -112,13 +115,13 @@ export class Match {
   /** Abzug durch Müdigkeit: lange Matches bei geringer Ausdauer, schlechte Frische vor dem Match. */
   fatigueFor(p) {
     const pl = this.players[p];
-    const longMatch = Math.min(12, (1 - pl.ratings.stamina / 100) * 0.6 * this.legNumber);
+    const longMatch = Math.min(12, (1 - pl.ratings.stamina / 100) * 0.6 * this.legNumber) * (pl.wear ?? 1);
     const tired = (100 - (pl.energy ?? 100)) * 0.12;
     return longMatch + tired;
   }
 
   contextFor(p) {
-    return { form: this.forms[p], pressure: this.pressureFor(p), fatigue: this.fatigueFor(p) };
+    return { form: this.forms[p], pressure: this.pressureFor(p), pressureFactor: this.players[p].pressureFactor ?? 1, fatigue: this.fatigueFor(p) };
   }
 
   // ---- Würfe ---------------------------------------------------------------
@@ -173,7 +176,7 @@ export class Match {
     this.legResults.push({ set: this.setIndex, legNumber: this.legNumber, winner: p });
     this.legNumber++;
     this.legs[p]++;
-    if (this.legs[p] === this.format.legsToWinSet) {
+    if (setWon(this.legs[p], this.legs[1 - p], this.format, isDecidingSet(this.sets, this.format))) {
       event.setWon = true;
       this.sets[p]++;
       if (this.sets[p] === this.format.setsToWin) {

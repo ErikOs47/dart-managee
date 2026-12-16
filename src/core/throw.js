@@ -41,7 +41,7 @@ export function throwModel(player, aim, ctx = {}) {
   const finishing = aimHit.isDouble; // Doppel oder Bullseye anvisiert
   const base = finishing ? ratings.doubles : ratings.scoring;
   const rating = clamp(
-    base + (ctx.form ?? 0) - pressureMalus(ctx.pressure ?? 0, ratings.mental) - (ctx.fatigue ?? 0),
+    base + (ctx.form ?? 0) - pressureMalus(ctx.pressure ?? 0, ratings.mental) * (ctx.pressureFactor ?? 1) - (ctx.fatigue ?? 0),
     1,
     100,
   );
