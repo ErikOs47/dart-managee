@@ -116,7 +116,7 @@ function runEvents(world, week, players) {
   const done = [];
   let current = null;
   fields.forEach(({ ev, entrants }, k) => {
-    const t = createTournament({ id: `${week}:${ev.id}`, name: ev.name, tier: ev.tier, kind: ev.kind, entrants, seed: hashSeed(world.seed, week, k), legs: ev.legs, sets: ev.sets, groupLegs: ev.groupLegs, leagueLegs: ev.leagueLegs, prizes: ev.prizes, stopAfter: ev.stopAfter ?? null, week });
+    const t = createTournament({ id: `${week}:${ev.id}`, name: ev.name, tier: ev.tier, kind: ev.kind, entrants, seed: hashSeed(world.seed, week, k), legs: ev.legs, sets: ev.sets, groupLegs: ev.groupLegs, leagueLegs: ev.leagueLegs, twoClear: ev.twoClear, prizes: ev.prizes, stopAfter: ev.stopAfter ?? null, week });
     t.evId = ev.id;
     if (entrants.includes(HUMAN_ID)) current = t; // höchstens eines: der Mensch tritt nur einmal pro Woche an
     else { runTournament(t, get); done.push(t); }

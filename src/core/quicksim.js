@@ -5,6 +5,7 @@
 // R² ≈ 0,92); tests/quicksim.test.js sichert die Abweichung zur vollen Simulation ab.
 // Der Matchablauf (Anwurfwechsel je Leg, Satz-Anwurf, Legs/Sätze) entspricht core/match.js.
 import { createRng } from './rng.js';
+import { isDecidingSet, setWon } from './format.js';
 
 // Logit-Punkte pro Fähigkeitspunkt Differenz. Konstanz zeigte im Fit keinen messbaren Einfluss auf das
 // Leg-Ergebnis (wirkt über die Tagesform) und Checkout-Wissen wurde nicht mitkalibriert (beides: 0).
@@ -54,7 +55,7 @@ export function quickMatch(players, format, rng, { firstThrower = 0 } = {}) {
     const winner = rng.next() < legWinProb(a, b, starter === 0, form) ? 0 : 1;
     legs[winner]++;
     total[winner]++;
-    if (legs[winner] === format.legsToWinSet) {
+    if (setWon(legs[winner], legs[1 - winner], format, isDecidingSet(sets, format))) {
       sets[winner]++;
       if (sets[winner] === format.setsToWin) {
         return { winner, sets, legs, legsTotal: total, legsPlayed: total[0] + total[1] };

@@ -261,7 +261,7 @@ export class MatchView {
   scoreHtml() {
     const m = this.m;
     const st = m.statsLive;
-    const fmtLabel = m.format.setsToWin > 1 ? `Sätze: erster auf ${m.format.setsToWin} · Satz: erster auf ${m.format.legsToWinSet} Legs` : `Erster auf ${m.format.legsToWinSet} Legs`;
+    const fmtLabel = m.format.setsToWin > 1 ? `Sätze: erster auf ${m.format.setsToWin} · Satz: erster auf ${m.format.legsToWinSet} Legs${m.format.twoClear ? ' · Entscheidungssatz: zwei Legs Vorsprung' : ''}` : `Erster auf ${m.format.legsToWinSet} Legs`;
     const card = (p) => {
       const active = !m.finished && m.current === p;
       const darts = active ? m.turn.darts : (m.lastTurn && m.lastTurn.player === p ? m.lastTurn.darts : []);

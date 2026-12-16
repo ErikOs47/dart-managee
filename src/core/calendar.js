@@ -18,7 +18,7 @@ const PRO_FROM_END = [30000, 16000, 10000, 6000, 3500, 2000, 1000, 500];
  * 'worlds' (alle Berechtigten). legs/sets: nach Abstand zum Finale (0 = Finale). Preisgeld siehe tournament.js.
  */
 export const EVENTS = {
-  worlds: { id: 'worlds', name: 'Weltmeisterschaft', short: 'WM', tier: 5, kind: 'ko', size: 64, pick: 'worlds', legs: [3], sets: [7, 6, 5, 4, 4, 3],
+  worlds: { id: 'worlds', name: 'Weltmeisterschaft', short: 'WM', tier: 5, kind: 'ko', size: 64, pick: 'worlds', legs: [3], sets: [7, 6, 5, 4, 4, 3], twoClear: true,
     entry: 'Rang 1–32 oder über die WM-Qualifikation', prizes: { fromEnd: [500000, 200000, 100000, 60000, 35000, 20000, 12000] } },
   grandslam: { id: 'grandslam', name: 'Grand Slam', short: 'GS', tier: 4, kind: 'groups', size: 32, pick: 'top', groupLegs: 5, legs: [16, 16, 13, 10],
     entry: 'Rang 1–32', prizes: { group: 5000, fromEnd: [100000, 50000, 30000, 20000, 12000] } },
@@ -151,7 +151,7 @@ export function describeFormat(ev) {
     return first === last ? `${toWin(last)} ${unit}` : `${toWin(first)} ${unit} in Runde 1, ${toWin(last)} im Finale`;
   };
   const sets = ev.sets && ev.sets.some((x) => x > 1);
-  const ko = (n) => (sets ? `Sätze: ${range(ev.sets, rounds(n), 'Sätze')}, je Satz ${toWin(ev.legs[0])} Legs` : `Legs: ${range(ev.legs, rounds(n), 'Legs')}`);
+  const ko = (n) => (sets ? `Sätze: ${range(ev.sets, rounds(n), 'Sätze')}, je Satz ${toWin(ev.legs[0])} Legs${ev.twoClear ? ', Entscheidungssatz mit zwei Legs Vorsprung' : ''}` : `Legs: ${range(ev.legs, rounds(n), 'Legs')}`);
   if (ev.kind === 'groups') return `Gruppen à 4 (${toWin(ev.groupLegs)} Legs), die ersten zwei weiter; K.-o.: ${range(ev.legs, rounds(ev.size / 2), 'Legs')}`;
   if (ev.kind === 'league') return `Jeder gegen jeden (${toWin(ev.leagueLegs)} Legs)${ev.playoff ? `, Play-offs der Top 4: Halbfinale ${toWin(ev.legs[1])}, Finale ${toWin(ev.legs[0])} Legs` : ''}`;
   const stop = ev.stopAfter ? `, nur ${ev.stopAfter} Runden` : '';

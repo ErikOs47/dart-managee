@@ -224,7 +224,7 @@ export class TrainingView {
     if (!pm) return '';
     const o = pm.opponent;
     const f = pm.fmt;
-    const fmtText = f.setsToWin > 1 ? `${f.setsToWin} Gewinnsätze zu ${f.legsToWinSet} Legs` : `erster auf ${f.legsToWinSet} Legs`;
+    const fmtText = f.setsToWin > 1 ? `${f.setsToWin} Gewinnsätze zu ${f.legsToWinSet} Legs${f.twoClear ? ', Entscheidungssatz mit zwei Legs Vorsprung' : ''}` : `erster auf ${f.legsToWinSet} Legs`;
     const injured = this.p.injuredWeeks > 0;
     return `<section class="panel wide pending">
       <h3>Turnierspiel wartet: ${esc(pm.tournament)}, ${esc(pm.round)}</h3>

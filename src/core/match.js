@@ -7,6 +7,7 @@ import { hitAt } from './board.js';
 import { sampleThrow } from './throw.js';
 import { canCheckout } from './checkout.js';
 import { computeStats } from './stats.js';
+import { isDecidingSet, setWon, normalizeFormat } from './format.js';
 
 export const FORMATS = {
   legs3: { label: 'Erster auf 3 Legs', setsToWin: 1, legsToWinSet: 3 },
@@ -25,7 +26,7 @@ export class Match {
   constructor({ players, format, seed = 1, firstThrower = 0, startScore = 501 }) {
     if (players.length !== 2) throw new Error('Ein Match braucht genau zwei Spieler');
     this.players = players;
-    this.format = { setsToWin: format.setsToWin, legsToWinSet: format.legsToWinSet };
+    this.format = normalizeFormat(format);
     this.startScore = startScore;
     this.firstThrower = firstThrower;
     this.rng = createRng(seed);
@@ -92,10 +93,11 @@ export class Match {
   pressureFor(p) {
     const o = 1 - p;
     const left = p === this.current ? this.dartsLeft : 3;
-    const { setsToWin, legsToWinSet } = this.format;
-    const winsSet = this.legs[p] + 1 === legsToWinSet;
+    const { setsToWin } = this.format;
+    const deciding = isDecidingSet(this.sets, this.format);
+    const winsSet = setWon(this.legs[p] + 1, this.legs[o], this.format, deciding);
     const winsMatch = winsSet && this.sets[p] + 1 === setsToWin;
-    const oppSet = this.legs[o] + 1 === legsToWinSet;
+    const oppSet = setWon(this.legs[o] + 1, this.legs[p], this.format, deciding);
     const oppMatch = oppSet && this.sets[o] + 1 === setsToWin;
 
     // Lage im Match (wirkt voll erst in der Endphase des Legs)
@@ -174,7 +176,7 @@ export class Match {
     this.legResults.push({ set: this.setIndex, legNumber: this.legNumber, winner: p });
     this.legNumber++;
     this.legs[p]++;
-    if (this.legs[p] === this.format.legsToWinSet) {
+    if (setWon(this.legs[p], this.legs[1 - p], this.format, isDecidingSet(this.sets, this.format))) {
       event.setWon = true;
       this.sets[p]++;
       if (this.sets[p] === this.format.setsToWin) {

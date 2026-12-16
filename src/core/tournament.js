@@ -40,10 +40,10 @@ export function roundRobin(n) {
  * legs/sets: Legs je Satz bzw. Sätze zum Sieg, indiziert nach Abstand zum Finale (0 = Finale, letzte Zahl gilt für frühere Runden).
  * groupLegs / leagueLegs: Legs zum Sieg in Gruppen- bzw. Ligaspielen.
  */
-export function createTournament({ id, name, tier = 1, kind = 'ko', entrants, seed = 1, legs = [5], sets = [1], groupLegs = 4, leagueLegs = 6, playoff = false, prizes = {}, stopAfter = null, week = 0 }) {
+export function createTournament({ id, name, tier = 1, kind = 'ko', entrants, seed = 1, legs = [5], sets = [1], groupLegs = 4, leagueLegs = 6, playoff = false, twoClear = false, prizes = {}, stopAfter = null, week = 0 }) {
   const n = entrants.length;
   if (n < 2) throw new Error('Turnier braucht mindestens 2 Teilnehmer');
-  const t = { id, name, tier, kind, seed, week, entrants: [...entrants], legs, sets, groupLegs, leagueLegs, playoff, prizes, stopAfter, rounds: [], alive: [], groups: null, stage: 'ko', koRounds: 0, done: false, result: null, exits: {} };
+  const t = { id, name, tier, kind, seed, week, entrants: [...entrants], legs, sets, groupLegs, leagueLegs, playoff, twoClear, prizes, stopAfter, rounds: [], alive: [], groups: null, stage: 'ko', koRounds: 0, done: false, result: null, exits: {} };
   if (kind === 'ko') {
     const b = nextPow2(n);
     t.koRounds = log2(b);
@@ -71,7 +71,8 @@ const matchOf = (a, b, extra = {}) => ({ a, b, winner: null, score: null, ...ext
 
 function koFmt(t, size) {
   const d = log2(size) - 1;
-  return { setsToWin: fromEnd(t.sets, d, 1), legsToWinSet: fromEnd(t.legs, d, 5) };
+  const setsToWin = fromEnd(t.sets, d, 1);
+  return { setsToWin, legsToWinSet: fromEnd(t.legs, d, 5), ...(t.twoClear && setsToWin > 1 ? { twoClear: true } : {}) };
 }
 
 function openKo(t) {
