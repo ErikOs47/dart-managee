@@ -4,7 +4,7 @@ import { OPPONENTS, START_LEVELS } from './core/opponents.js';
 import { MatchView, SAVE_KEY } from './ui/match-ui.js';
 import { esc } from './ui/dom.js';
 import { TrainingView, CAREER_KEY } from './ui/career-ui.js';
-import { createWorld, stepWorld } from './core/world.js';
+import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { createCareer, toMatchPlayer, applyMatchResult } from './core/player.js';
 
 const app = document.getElementById('app');
@@ -27,7 +27,7 @@ function loadWorld() {
   try {
     const raw = localStorage.getItem(WORLD_KEY);
     const w = raw ? JSON.parse(raw) : null;
-    return w?.v === 1 ? w : null;
+    return w?.v === WORLD_VERSION ? w : null;
   } catch { return null; }
 }
 function saveWorld(w) {
@@ -40,15 +40,38 @@ function bookCareerMatch(match, human, opp) {
   saveCareer(applyMatchResult(c, { legsPlayed: match.legResults.length, opponentRatings: opp.ratings, won: match.winner === human }));
 }
 
+// Turnierspiele der Welt (Phase 4): Ergebnis in Karriere (Erschöpfung, Erfahrung) und Welt (Turnierbaum) buchen
+function bookWorldResult(career, last) {
+  return applyMatchResult(career, { legsPlayed: last.legsPlayed, opponentRatings: last.opponent.ratings, won: last.won });
+}
+
+function stepWithHuman(world, career) {
+  return stepWorld(syncHuman(world, career.player));
+}
+
 function openTraining() {
   view?.destroy();
   const career = loadCareer();
   if (!career) return menu();
-  let world = loadWorld() ?? createWorld({ seed: career.seed });
+  let world = loadWorld();
+  if (!world) world = createWorld({ seed: career.seed });
+  if (!humanOf(world)) world = addHuman(world, career.player, 'DE');
   saveWorld(world);
+  const ctl = {
+    onStep: (c) => { const r = stepWithHuman(world, c); world = r.world; saveWorld(world); return r; },
+    onEnter: (week, evId) => { world = enterEvent(world, week, evId || null); saveWorld(world); return world; },
+    onSimWorld: (c) => {
+      const r = resolveHumanMatch(syncHuman(world, c.player), 'simulate');
+      world = r.world; saveWorld(world);
+      const next = bookWorldResult(c, r.last);
+      saveCareer(next);
+      return { career: next, world };
+    },
+    onPlayWorld: (c) => startWorldMatch(world, c),
+  };
   view = new TrainingView(app, career, {
     world,
-    onWeeks: (n) => { for (let i = 0; i < n; i++) world = stepWorld(world).world; saveWorld(world); return world; },
+    ...ctl,
     onSave: saveCareer,
     onExit: menu,
     opponents: OPPONENTS,
@@ -68,6 +91,39 @@ function startCareerMatch(oppId, formatId, career) {
     onExit: openTraining,
     onRematch: openTraining,
   });
+}
+
+// Offenes Turnierspiel im Matchbildschirm; das Ergebnis geht in den Turnierbaum der Welt
+function startWorldMatch(world, career) {
+  const pm = pendingOf(world);
+  if (!pm) return openTraining();
+  const s = (Math.random() * 2 ** 31) >>> 0;
+  const match = new Match({ players: [toMatchPlayer(career.player), toMatchPlayer(pm.opponent)], format: pm.fmt, seed: s, firstThrower: s % 2 });
+  view?.destroy();
+  view = new MatchView(app, match, {
+    human: 0,
+    meta: { career: true, world: true, oppId: pm.opponent.id },
+    onFinished: (m, h) => finishWorldMatch(m, h, pm.opponent.id),
+    onExit: openTraining,
+    onRematch: openTraining,
+  });
+}
+
+function finishWorldMatch(match, human, oppId) {
+  const career = loadCareer();
+  const world = loadWorld();
+  const pm = world && pendingOf(world);
+  if (!career || !pm || pm.opponent.id !== oppId) return; // schon verbucht (z. B. nach Neuladen)
+  const legs = [0, 0];
+  for (const r of match.legResults) legs[r.winner]++;
+  const won = match.winner === human;
+  const r = resolveHumanMatch(syncHuman(world, career.player), {
+    winner: won ? HUMAN_ID : oppId,
+    legs: [legs[human], legs[1 - human]],
+    sets: [match.sets[human], match.sets[1 - human]],
+  });
+  saveWorld(r.world);
+  saveCareer(bookWorldResult(career, r.last));
 }
 
 function loadSaved() {
@@ -93,6 +149,10 @@ function startMatch({ oppId, levelId, formatId, seed }) {
 function resume(saved) {
   const match = Match.fromJSON(saved.match);
   const career = saved.meta?.career;
+  if (career && saved.meta.world) {
+    view = new MatchView(app, match, { human: saved.human, meta: saved.meta, onExit: openTraining, onRematch: openTraining, onFinished: (m, h) => finishWorldMatch(m, h, saved.meta.oppId) });
+    return;
+  }
   const opp = career ? OPPONENTS.find((o) => o.id === saved.meta.oppId) : null;
   const back = career && opp ? openTraining : menu;
   view = new MatchView(app, match, {
@@ -109,7 +169,7 @@ function menu() {
   app.innerHTML = `
     <main class="menu">
       <h1>Darts Manager</h1>
-      <p class="sub">Phase 2 · Spielerentwicklung</p>
+      <p class="sub">Phase 4 · Turniere und Welt</p>
       <div class="card"><b>Karriere (Entwicklung)</b>
         ${career ? `<p class="muted">${esc(career.player.name)} · ${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button>` : ''}
         <label>Name<input id="career-name" value="${career ? '' : 'Du'}" placeholder="Du" maxlength="24"></label>

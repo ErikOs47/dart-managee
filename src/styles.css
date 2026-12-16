@@ -124,3 +124,11 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 @media (max-width: 800px) { .cgrid { grid-template-columns: 1fr; } }
 .ranking td:nth-child(2), .ranking th:nth-child(2), .ranking td:nth-child(3), .ranking th:nth-child(3) { text-align: left; }
 .ranking td:first-child, .ranking th:first-child { color: var(--text); text-align: right; width: 40px; }
+
+/* Phase 4: Kalender, offene Turnierspiele, eigene Zeile in der Rangliste */
+.panel.pending { border-color: var(--accent, #d4a017); }
+.ranking tr.me td { font-weight: 700; background: rgba(212, 160, 23, 0.18); }
+table.cal td { vertical-align: top; padding: 6px 8px; text-align: left; }
+table.cal ul.log { margin: 0; padding: 0; list-style: none; }
+table.cal ul.log li { margin-bottom: 8px; }
+.nowrap { white-space: nowrap; }

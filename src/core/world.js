@@ -259,9 +259,14 @@ export function resolveHumanMatch(world, result) {
     const arr = (v) => (v && flip ? [v[1], v[0]] : v);
     reportMatch(cur, pm.index, { winner: result.winner, legs: arr(result.legs), sets: arr(result.sets) });
   }
+  // Ergebnis aus Sicht des Menschen (auch nach „Simulieren“) für Erschöpfung/Erfahrung der Karriere
+  const m = cur.rounds.at(-1).matches[pm.index];
+  const mine = pm.a === HUMAN_ID ? m.legs : [m.legs[1], m.legs[0]];
+  const oppId = pm.a === HUMAN_ID ? pm.b : pm.a;
+  const last = { won: m.winner === HUMAN_ID, legsMe: mine[0], legsOpp: mine[1], legsPlayed: mine[0] + mine[1], opponent: get(oppId), round: pm.round, tournament: pm.tournament };
   const pending = runTournament(cur, get, HUMAN_ID);
-  if (pending) return { world: { ...world, session: { week, done, current: cur } }, events: [], news: [], pending: pendingOf({ players: world.players, session: { current: cur } }) };
-  return closeWeek(world, week, world.players, [...structuredClone(done), cur]);
+  if (pending) return { world: { ...world, session: { week, done, current: cur } }, events: [], news: [], pending: pendingOf({ players: world.players, session: { current: cur } }), last };
+  return { ...closeWeek(world, week, world.players, [...structuredClone(done), cur]), last };
 }
 
 /** Anmeldung des Menschen für ein Turnier einer (künftigen) Woche; null meldet ab. Eine Anmeldung pro Woche. */

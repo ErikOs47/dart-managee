@@ -9,7 +9,7 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 | **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
 | **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen, individuelle Eigenschaften) | **fertig, 195 Tests (mit Phase 3)** |
 | **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig** |
-| 4 | Turniere: Formate, Qualifikation, Tourkarte, Kalender | offen |
+| **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig, 233 Tests (Reise/Kosten gehören zu Phase 5)** |
 | 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
 | 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
 | 7 | Feinschliff: Balancing, Onboarding, Mobil, Performance | offen |
@@ -104,13 +104,13 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 
 - **Pool:** 480 fiktive Spieler aus 14 Länderpools (Silbennamen, einmalig). Start: Alter 16–66, Wert = Potenzial × `careerProgress(Alter)` (bis 34, danach flach) minus bisheriger Abbau nach Alterungsprofil; Auswahleffekt: wer mit 40+ noch spielt, hat meist ein günstiges Profil, ab 45 auch mehr Talent; Spitze Ø ~97, Tourkarten-Grenze (Platz 128) ~71, Median ~63. Normale Talente 10–90; Wunderkinder (Talent 95–100) im Nachwuchs mit 0,4 % je Spieler ≈ eines in 5 Jahren.
 - **Entwicklung:** alle Spieler laufen jede Woche durch dieselbe `advanceWeek`-Logik wie der Mensch (Standardplan), die Welt altert also nach denselben Regeln.
-- **Wochenturnier „Pro Open“:** 128 Spieler, K.-o., 7 Runden (Legs zum Sieg 5/5/6/6/7/8/9), die 64 Bestplatzierten sind dabei, 64 Plätze werden unter allen gesund Gemeldeten gelost, Setzplätze 1–16 getrennt bis ins Achtelfinale. Preisgeld nach Ausscheiden (500 … 30 000 €, Summe je Turnier 214 000 €). Das ist die Quelle der Rangliste und wird in Phase 4 durch Kalender, Formate und Qualifikation ersetzt.
-- **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Top 128 = Tourkarte. 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
+- **Turniere:** seit Phase 4 nach Kalender (siehe Abschnitt 6); Phase 3 hatte ein einziges Wochenturnier „Pro Open“.
+- **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Tourkarte = Top 112 + Q-School-Karten (zusammen 128). 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
 - **Jahreswechsel (alle 52 Wochen):** Karriereende hängt am Rang, nicht nur am Alter (`retireChance`): Basis 1 % (Top 16) bis 15 % (ab Platz 257) je Jahr, mal (0,3 + 0,12 · (Alter − 33)); unter 33 nie, spätestens mit 70. Wer vorne mithält, spielt weiter (Top-16-Spieler mit 55: ~3 % je Jahr), wer abgehängt ist, hört bald auf. Nachwuchs mit 16–18 füllt auf 480 auf, Nummer 1 des Jahres und Meldungen (Karriereenden der Top 50, Wunderkinder, neue Nummer 1) in `history`/`news`.
 - **Schnelles Modell (`quicksim.js`):** Leg-Gewinnchance aus der Stärkedifferenz (logit, Koeffizienten per Regression gegen die volle Simulation, `scripts/fit-quicksim.js`, R² 0,92), Anwurfvorteil wächst mit dem Niveau, Tagesform wie in der Engine, Matchablauf identisch. Die Regression unterschätzte den Vorteil des Stärkeren systematisch (Messfehler verwässert); Korrektur ×1,2. Test gegen die volle Simulation: Siegchance max. ~5 Prozentpunkte, Matchlänge max. ~4,5 % Abweichung. **Nicht mitkalibriert:** Konstanz (kein messbarer Leg-Effekt) und Checkout-Wissen.
-- **Spielstand:** Welt in `localStorage` (~340 KB), läuft mit jeder Trainingswoche mit. Der Mensch ist noch nicht Teil der Turniere (Phase 4); die Oberfläche zeigt seinen Stärke-Rang gegenüber der Welt. Rekordlisten und Rivalitäten folgen in Phase 6, hier gibt es nur die Jahres-Nummer-1.
-- **Altersverteilung (Simulation, Seed-abhängig, eingeschwungen nach ~30 Jahren):** Tourkarten-Inhaber ab 40 etwa 30–37 %, ab 45 etwa 16–23 %, ab 50 etwa 10 %; Top 16 enthält Spieler bis Anfang 50; Poolalter Ø ~31. Die Zahlen sind Modellwerte, nicht an Statistiken kalibriert; zur Orientierung: bei der PDC-WM 2026 sind die zehn ältesten Teilnehmer mindestens 54 (Quelle: dartsnews.com), der Älteste 71.
-- **Leistung:** ~10 ms je Welt-Woche, ~200 ms für die Erzeugung inkl. Vorgeschichte.
+- **Spielstand:** Welt in `localStorage` (~340 KB), läuft mit jeder Trainingswoche mit. Der Mensch ist seit Phase 4 Weltspieler (`id 'me'`). Welt-Version 2 (ältere Spielstände werden verworfen); mit laufender Turnierwoche kommen bis ~50 KB Sitzung dazu. Rekordlisten und Rivalitäten folgen in Phase 6, hier gibt es nur die Jahres-Nummer-1.
+- **Altersverteilung (Simulation, Seed 4, mit Kalender aus Phase 4):** Die Startwelt hat wenige Ältere: in den ersten 10 Jahren sind nur etwa 14–17 % der Top 128 ab 40 und 1–2 % ab 50. Nach 20–30 Jahren (eingeschwungen, stark vom Zufall der Alterungsprofile abhängig) 30–49 % ab 40, 12–23 % ab 45, 2–9 % ab 50; Top 16 enthält Spieler bis Anfang 50 (einmal 61); Poolalter Ø ~30. Das liegt unter dem Vorbild (WM 2026: die zehn ältesten von 128 Startern mindestens 54, also ≥ 8 % ab 54); Stellschrauben: Altersbänder der Startwelt, Alterungsprofil, `retireChance`. Die Zahlen sind Modellwerte, nicht an Statistiken kalibriert; zur Orientierung: bei der PDC-WM 2026 sind die zehn ältesten Teilnehmer mindestens 54 (Quelle: dartsnews.com), der Älteste 71.
+- **Leistung:** ~17 ms je Welt-Woche (mehrere Turniere), ~250 ms für die Erzeugung inkl. Vorgeschichte.
 
 **Konzept (Ausgangsplanung):**
 
@@ -120,12 +120,31 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Rangliste:** Preisgeld der letzten 24 Monate (wie im Profidarts üblich); ergänzend Tourkarten-Rangliste. Historische Rekorde (höchster Average, Neun-Darter, Titel) werden fortlaufend gespeichert.
 - **Rivalitäten:** entstehen aus Häufigkeit und Enge der Duelle sowie Titelkämpfen; wirken auf Druck (Mental-Probe) und auf Medien/Sponsoren.
 
-## 6. Karriere und Turniere (Phase 4)
+## 6. Karriere und Turniere (Phase 4, umgesetzt: `tournament.js`, `calendar.js`, `world.js`)
 
-- **Stufen:** Amateur (Kneipe/Liga) → Semiprofi (Regional-/Nationalturniere, Qualifikation) → Profi (Tourkarte, Pro Tour) → Weltspitze (Majors, WM).
-- **Turnierformate:** K.-o.-Baum, Gruppenphase + K.-o., Ligaformat; Setups pro Runde (z. B. Legs in frühen Runden, Sätze im Finale). Qualifikationsturniere mit Tourkarten-Plätzen; Setzung nach Rangliste; Auslosung per Seed.
-- **Kalender:** Wochenraster mit Terminen, Reisezeit/-kosten, Konflikte zwischen Turnieren; der Spieler wählt Teilnahmen (Anmeldung, Qualifikation).
-- Fiktive Turniernamen und -marken. WM mit großem Feld (Setzliste + Qualifikanten).
+**Umgesetzt:**
+
+- **Formate (`tournament.js`):** K.-o. (beliebige Feldgröße, Freilose für die Topgesetzten, Standardbaum), Gruppen + K.-o. (Gruppen à 4, Setztöpfe, die ersten zwei kommen weiter, Kreuzpaarung), Liga (jeder gegen jeden, Tabelle nach Punkten, Legdifferenz). Legs und Sätze je Runde nach Abstand zum Finale (WM: Sätze 3 … 7). Preisgeld nach Ausscheiden bzw. Tabellenplatz; vorzeitiges Ende (`stopAfter`) für Qualifikationen. Der Zustand ist JSON; KI-Spiele laufen über das schnelle Modell (Seed je Turnier und Runde), das Spiel des Menschen bleibt offen (`pending`), bis sein Ergebnis gemeldet oder simuliert wird.
+- **Kalender (`calendar.js`), 52 Wochen, pro Woche tritt jeder höchstens einmal an (Besetzung nach Bedeutung, WM zuerst):**
+
+| Turnier | Feld | Teilnahme | Format / Besonderheit |
+|---|---|---|---|
+| Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen, Siegprämie 500 000 € |
+| WM-Qualifikation (Woche 50) | 128 | Rang 33 bis ~160 | 2 Runden, die 32 Sieger fahren zur WM |
+| Grand Slam (Woche 21) | 32 | Rang 1–32 | 8 Gruppen + K.-o. |
+| Liga der Besten (Woche 31) | 8 | Rang 1–8 | Liga an einem Termin |
+| Premier Open (5 × im Jahr) | 32 | Rang 1–32 | K.-o. |
+| Pro Open (fast wöchentlich) | 128 | Tourkarte (oder Rang ≤ 150) | K.-o., 7 Runden |
+| Q-School (Woche 2) | 128 | ohne Tourkarte (gelost) | 4 Runden, die 8 Viertelfinalisten erhalten eine Karte für 104 Wochen |
+| Challenge Cup (gerade Wochen) | 64 | ohne Karte, Rang ≤ 220 | K.-o. |
+| Amateur Open (wöchentlich) | 64 | ohne Karte | K.-o., Sieger 2 000 € |
+
+  Stufen ergeben sich aus dem Rang (Amateur → Nachwuchs → Profi → Premier/Major → WM). Bei Ausfällen rücken KI-Spieler in Rang-Turnieren nach; der Mensch braucht den Rang im Eintrag.
+- **Der Mensch in der Welt:** Weltspieler `me` (`human: true`), von der Welt nicht entwickelt oder pensioniert; die Karriere ist die Quelle der Werte (`syncHuman`). Er startet nur in Turnieren, für die er sich angemeldet hat (`enterEvent`, eine Anmeldung je Woche) und für die er nach Rang/Tourkarte berechtigt und gesund ist (`humanCalendar` liefert den Grund bei Ablehnung).
+- **Ablauf einer Woche:** Training der Karriere → `stepWorld`: KI entwickelt sich, alle Turniere laufen; hat der Mensch ein Spiel, hält die Woche an (`world.session` speichert das laufende Turnier, übersteht Neuladen). `resolveHumanMatch` setzt mit seinem Ergebnis (selbst gespielt im Matchbildschirm oder „Simulieren“) fort, bis zum nächsten Spiel oder Wochenende. Jedes Turnierspiel kostet Frische und gibt Erfahrung wie ein Match.
+- **Oberfläche:** Reiter Kalender (zehn Wochen voraus, Anmelden/Abmelden mit Begründung, letzte Ergebnisse), Panel „Turnierspiel wartet“ im Training, eigene Zeile in der Weltrangliste hervorgehoben.
+- **Bewusst nicht in Phase 4:** Reisezeit und -kosten, Startgelder, Sponsoren (Phase 5). Das schnelle Modell kennt Druck, Verschleiß und Konstanz nicht.
+- **Nicht kalibriert:** Preisgelder und Feldgrößen sind Modellwerte, nicht an reale Turniere angelehnt (außer der WM-Grundstruktur). Q-School-Karten, WM-Qualifikation und die Zahl der Kartenplätze sind vereinfacht.
 
 ## 7. Ökonomie und Ausrüstung (Phase 5)
 
@@ -150,6 +169,8 @@ src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
   ai.js         Zielwahl der KI mit Stilprofil
   stats.js      Statistik aus den Aufnahmen
   sim.js        automatische Simulation
+  tournament.js Turnierformate (K.-o., Gruppen, Liga) als JSON-Zustandsmaschine
+  calendar.js   Turnierkalender, Berechtigung, Feldbesetzung
   opponents.js  Gegnerprofile (Phase 1: handgebaut)
 src/ui/         Darstellung, steuert nur die Engine
 tests/          Vitest
