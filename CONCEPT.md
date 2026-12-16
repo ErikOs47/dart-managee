@@ -85,6 +85,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
   - *Sprunghaftigkeit* (0,6–1,6) steuert die Wochenstreuung des Ertrags (lognormal, Mittel 1), dazu seltene *Durchbrüche* (0,5 % je trainiertem Attribut und Woche, +1 bis +2,5 Punkte).
   - *Verletzungsdauer:* meist 1–6 Wochen, 8 % schwer (8–30 Wochen).
   - *Formkurve* (AR(1), Streuung ≈ 2 Punkte, Mental beruhigt): gute und schlechte Phasen über Wochen, wirkt in Match und schnellem Modell als Fähigkeitspunkte.
+  - *Druckverhalten* (0,7–1,4, Faktor auf den Druckabzug), *Matchverschleiß* (0,8–1,3, Müdigkeit im Match und Erschöpfung danach), *Lernanlage* (0,7–1,4, Erfahrung aus Matches). Das schnelle Modell (`quicksim.js`) kennt diese drei nicht (nicht mitkalibriert).
   - *Alterungsprofil* (Beginn, Tempo), siehe oben.
 - Kalibrierung (Empfohlener Plan, 150 Seeds je Talent, Ø Stärke mit 22 / 26 / 30 / 34 Jahren; in Klammern p10–p90): Talent 90/97: 66 / 81 / 87 / 89 (mit 26: 75–87); Talent 75/92: 64 / 77 / 83 / 85 (72–83); Talent 50/75: 59 / 67 / 70 / 71. Ein Spieler mit gleichem Talent kann also mit 26 um ~10 Punkte besser oder schlechter sein als sein Nachbar. Die Mittel liegen ~2 Punkte unter dem Stand vor der Streuung (Obergrenzen und Fünf-gegen-Vier-Einheiten-Pläne bremsen im Mittel leicht).
 - Startniveau hängt vom Talent ab (Ø ~31 bei Talent 40, ~46 bei 90). **Wunderkinder** (Talent 95–100, Potenzial 97–99, Start mit 17 bei Ø 80–90, ~3 % der zufälligen Karrieren, auch wählbar) bilden reale Fälle wie Littler ab, der mit 16/17 Weltspitze war; sie erreichen mit 19 Ø > 85.

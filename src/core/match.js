@@ -113,13 +113,13 @@ export class Match {
   /** Abzug durch Müdigkeit: lange Matches bei geringer Ausdauer, schlechte Frische vor dem Match. */
   fatigueFor(p) {
     const pl = this.players[p];
-    const longMatch = Math.min(12, (1 - pl.ratings.stamina / 100) * 0.6 * this.legNumber);
+    const longMatch = Math.min(12, (1 - pl.ratings.stamina / 100) * 0.6 * this.legNumber) * (pl.wear ?? 1);
     const tired = (100 - (pl.energy ?? 100)) * 0.12;
     return longMatch + tired;
   }
 
   contextFor(p) {
-    return { form: this.forms[p], pressure: this.pressureFor(p), fatigue: this.fatigueFor(p) };
+    return { form: this.forms[p], pressure: this.pressureFor(p), pressureFactor: this.players[p].pressureFactor ?? 1, fatigue: this.fatigueFor(p) };
   }
 
   // ---- Würfe ---------------------------------------------------------------

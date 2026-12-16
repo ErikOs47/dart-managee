@@ -132,7 +132,10 @@ export class TrainingView {
     const dev = t.maturity <= -1.5 ? 'Frühentwickler' : t.maturity >= 2 ? 'Spätzünder' : 'normale Entwicklung';
     const frag = t.fragility >= 1.3 ? 'verletzungsanfällig' : t.fragility <= 0.75 ? 'robust' : 'normale Verletzungsanfälligkeit';
     const vol = t.volatility >= 1.25 ? 'sprunghafter Fortschritt' : t.volatility <= 0.8 ? 'gleichmäßiger Fortschritt' : 'normaler Fortschritt';
-    return `${dev} · Erholung ${this.recoveryWord()} · ${frag} · ${vol}`;
+    const nerves = t.pressure <= 0.85 ? 'Big-Match-Spieler' : t.pressure >= 1.2 ? 'nervös unter Druck' : 'normales Druckverhalten';
+    const wear = t.wear >= 1.15 ? 'Matches zehren stark' : t.wear <= 0.87 ? 'Matches zehren wenig' : null;
+    const learn = t.learner >= 1.2 ? 'lernt viel aus Matches' : t.learner <= 0.8 ? 'lernt wenig aus Matches' : null;
+    return [dev, `Erholung ${this.recoveryWord()}`, frag, vol, nerves, wear, learn].filter(Boolean).join(' · ');
   }
 
   formWord() {

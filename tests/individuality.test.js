@@ -2,6 +2,8 @@
 // und (3) eine messbare Wirkung. Mittelwert-Neutralität sichert, dass Streuung das Balancing nicht verschiebt.
 import { describe, it, expect } from 'vitest';
 import { createRng } from '../src/core/rng.js';
+import { throwModel } from '../src/core/throw.js';
+import { applyMatchFatigue, applyMatchExperience } from '../src/core/player.js';
 import {
   ATTRS, createPlayer, advanceWeek, simulateWeeks, overall, trainingBreakdown, injuryChance, TRAINING,
   NEUTRAL_TRAITS, makeTraits, traitsOf, capOf, learningAge, recommendedPlan, adaptivePlan, toMatchPlayer, createCareer, playWeek,
@@ -28,6 +30,9 @@ describe('Eigenschaften: Verteilung', () => {
     expect(Math.abs(mean(draws.map((t) => t.recovery)) - 1)).toBeLessThan(0.02);
     expect(Math.abs(mean(draws.map((t) => t.fragility)) - 1.06)).toBeLessThan(0.05); // lognormal, Median 1
     expect(Math.abs(mean(draws.map((t) => t.volatility)) - 1.03)).toBeLessThan(0.04);
+    expect(Math.abs(mean(draws.map((t) => t.pressure)) - 1.02)).toBeLessThan(0.03);
+    expect(Math.abs(mean(draws.map((t) => t.wear)) - 1.01)).toBeLessThan(0.03);
+    expect(Math.abs(mean(draws.map((t) => t.learner)) - 1.02)).toBeLessThan(0.03);
   });
   it('Streuung ist echt und Grenzen werden eingehalten', () => {
     expect(sd(draws.map((t) => t.maturity))).toBeGreaterThan(1.6);
@@ -259,5 +264,51 @@ describe('KI-Plan und Spielstand', () => {
     }
     vals.sort((x, y) => x - y);
     expect(vals[Math.floor(vals.length * 0.9)] - vals[Math.floor(vals.length * 0.1)]).toBeGreaterThan(7);
+  });
+});
+
+describe('Match-Eigenschaften: Druckverhalten, Verschleiß, Lernen', () => {
+  const P = (t, o = {}) => withTraits(t, { id: 'a', name: 'A', ...o });
+  it('Spielstände mit älteren Eigenschaften werden neutral ergänzt', () => {
+    const p = P({});
+    const old = { ...p, traits: { maturity: 1, aptitude: p.traits.aptitude, caps: p.traits.caps, recovery: 1.1, fragility: 1, volatility: 1 } };
+    expect(traitsOf(old).pressure).toBe(1);
+    expect(traitsOf(old).wear).toBe(1);
+    expect(traitsOf(old).learner).toBe(1);
+    expect(traitsOf(old).recovery).toBe(1.1);
+  });
+  it('Druckverhalten skaliert den Druckabzug im Wurfmodell (Big-Match-Spieler verlieren weniger)', () => {
+    const base = toMatchPlayer(P({}));
+    const clutch = toMatchPlayer(P({ pressure: 0.7 }));
+    const nervous = toMatchPlayer(P({ pressure: 1.4 }));
+    const aim = { x: 0, y: -103 }; // T20
+    const rating = (pl, pressure) => throwModel(pl, aim, { pressure, pressureFactor: pl.pressureFactor }).rating;
+    expect(rating(clutch, 1)).toBeGreaterThan(rating(base, 1));
+    expect(rating(base, 1)).toBeGreaterThan(rating(nervous, 1));
+    expect(rating(nervous, 0)).toBeCloseTo(rating(clutch, 0), 10); // ohne Druck kein Unterschied
+    const loss = (pl) => rating(pl, 0) - rating(pl, 1);
+    expect(loss(nervous) / loss(base)).toBeCloseTo(1.4, 6);
+  });
+  it('die Engine reicht den Druckfaktor in den Wurfkontext', () => {
+    const a = toMatchPlayer(P({ pressure: 1.4 }));
+    const m = new Match({ players: [a, toMatchPlayer(P({}, { id: 'b', name: 'B' }))], format: { setsToWin: 1, legsToWinSet: 3 }, seed: 1 });
+    expect(m.contextFor(0).pressureFactor).toBe(1.4);
+    expect(m.contextFor(1).pressureFactor).toBe(1);
+  });
+  it('Verschleiß: wer stärker verschleißt, wird im Match müder und danach erschöpfter', () => {
+    const mk = (wear) => new Match({ players: [toMatchPlayer(P({ wear })), toMatchPlayer(P({}, { id: 'b', name: 'B' }))], format: { setsToWin: 1, legsToWinSet: 5 }, seed: 1 });
+    const a = mk(1.3);
+    const b = mk(0.8);
+    a.legNumber = b.legNumber = 8; // lange Matches: der Verschleiß wirkt auf die Müdigkeit
+    expect(a.fatigueFor(0)).toBeGreaterThan(b.fatigueFor(0));
+    expect(a.fatigueFor(0) / b.fatigueFor(0)).toBeCloseTo(1.3 / 0.8, 6);
+    const base = withTraits({});
+    expect(applyMatchFatigue(withTraits({ wear: 1.3 }), 10).fatigue / applyMatchFatigue(base, 10).fatigue).toBeCloseTo(1.3, 10);
+  });
+  it('Lernen: Erfahrung aus Matches skaliert mit der Lernanlage', () => {
+    const opp = { scoring: 70, doubles: 70, consistency: 70, mental: 70 };
+    const gain = (l) => applyMatchExperience(withTraits({ learner: l }), opp, false).experience;
+    expect(gain(1.4) / gain(1)).toBeCloseTo(1.4, 10);
+    expect(gain(0.7) / gain(1)).toBeCloseTo(0.7, 10);
   });
 });

@@ -71,15 +71,23 @@ export function makeAging(rng, talent = 50) {
  *  - recovery (0,8–1,25): Erholungstempo (Ruhe und Grundregeneration)
  *  - fragility (0,5–2): Verletzungsanfälligkeit
  *  - volatility (0,6–1,6): wie sprunghaft der Fortschritt von Woche zu Woche ist
+ *  - pressure (0,7–1,4): Druckverhalten im Match (Faktor auf den Druckabzug; < 1 = Big-Match-Spieler, > 1 nervös)
+ *  - wear (0,8–1,3): Matchverschleiß (Faktor auf die Müdigkeit durch lange Matches und auf die Erschöpfung danach)
+ *  - learner (0,7–1,4): wie viel Erfahrung ein Spieler aus Matches zieht
  * Spielstände ohne Eigenschaften nutzen NEUTRAL_TRAITS (alles 1 bzw. 0).
  */
 export const NEUTRAL_TRAITS = Object.freeze({
   maturity: 0,
   aptitude: Object.freeze({ scoring: 1, doubles: 1, checkout: 1, consistency: 1, mental: 1, stamina: 1 }),
   caps: Object.freeze({ scoring: 0, doubles: 0, checkout: 0, consistency: 0, mental: 0, stamina: 0 }),
-  recovery: 1, fragility: 1, volatility: 1,
+  recovery: 1, fragility: 1, volatility: 1, pressure: 1, wear: 1, learner: 1,
 });
-export const traitsOf = (player) => player.traits ?? NEUTRAL_TRAITS;
+// Ältere Spielstände kennen neuere Eigenschaften nicht: fehlende Werte werden neutral ergänzt
+export const traitsOf = (player) => {
+  const t = player.traits;
+  if (!t) return NEUTRAL_TRAITS;
+  return t.learner === undefined || t.pressure === undefined || t.wear === undefined ? { ...NEUTRAL_TRAITS, ...t } : t;
+};
 const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d + 0; // „+ 0“ macht aus −0 eine 0 (JSON-fest)
 
 export function makeTraits(rng) {
@@ -96,6 +104,9 @@ export function makeTraits(rng) {
     recovery: round(clamp(Math.exp(rng.gauss() * 0.12), 0.8, 1.25), 2),
     fragility: round(clamp(Math.exp(rng.gauss() * 0.35), 0.5, 2), 2),
     volatility: round(clamp(Math.exp(rng.gauss() * 0.25), 0.6, 1.6), 2),
+    pressure: round(clamp(Math.exp(rng.gauss() * 0.2), 0.7, 1.4), 2),
+    wear: round(clamp(Math.exp(rng.gauss() * 0.15), 0.8, 1.3), 2),
+    learner: round(clamp(Math.exp(rng.gauss() * 0.2), 0.7, 1.4), 2),
   };
 }
 
@@ -177,6 +188,8 @@ export function toMatchPlayer(player) {
     style: player.style,
     energy: energyOf(player),
     formTrend: player.formTrend ?? 0, // Formkurve: gute/schlechte Phase wirkt als Fähigkeitspunkte im Match
+    pressureFactor: traitsOf(player).pressure, // Druckverhalten (Faktor auf den Druckabzug)
+    wear: traitsOf(player).wear,                // Matchverschleiß (Faktor auf die Müdigkeit im Match)
   };
 }
 
@@ -357,7 +370,7 @@ export function simulateWeeks(player, plan, weeks, seed = 1) {
 
 /** Ermüdung durch ein Match: wächst mit der Zahl der gespielten Legs. */
 export function applyMatchFatigue(player, legsPlayed) {
-  return { ...player, fatigue: clamp(player.fatigue + 2 + 0.9 * legsPlayed, 0, 100) };
+  return { ...player, fatigue: clamp(player.fatigue + (2 + 0.9 * legsPlayed) * traitsOf(player).wear, 0, 100) };
 }
 
 /**
@@ -366,7 +379,7 @@ export function applyMatchFatigue(player, legsPlayed) {
  */
 export function applyMatchExperience(player, opponentRatings, won) {
   const diff = overall(opponentRatings) - overall(player.ratings);
-  const delta = clamp(1 + diff / 20, 0.2, 2.5) * (won ? 1.2 : 1);
+  const delta = clamp(1 + diff / 20, 0.2, 2.5) * (won ? 1.2 : 1) * traitsOf(player).learner;
   return { ...player, experience: clamp(player.experience + delta, 0, 100) };
 }
 
