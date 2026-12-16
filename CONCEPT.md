@@ -7,8 +7,8 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 | Phase | Inhalt | Stand |
 |---|---|---|
 | **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
-| **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen) | **fertig, 112 Tests** |
-| **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig, 154 Tests** |
+| **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen, individuelle Eigenschaften) | **fertig, 195 Tests (mit Phase 3)** |
+| **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig** |
 | 4 | Turniere: Formate, Qualifikation, Tourkarte, Kalender | offen |
 | 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
 | 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
@@ -77,7 +77,16 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - Erfahrung: Match gegen stärkere Gegner bis ×2,5, schwächere ×0,2, Sieg ×1,2.
 - Checkout-Wissen (`checkout.js`, `ai.js`): Der Spieler kennt 25 % + 85 % · Wissen/100 der Finishs, geordnet nach Schwierigkeit; direkte Doppel kennt jeder. Unbekannte Wege spielt er nicht, er bereitet auf einen bekannten Rest vor.
 - Zufall pro Woche aus (Seed, Woche): Neuladen ändert nichts. Entwicklungsspielstand `{ v, seed, week, player, plan, log }`.
-- Kalibrierung (Standardplan, Seed-abhängig): Ausnahmetalent 40 → ~87 Ø in 10 Jahren, Spitze ~92 um 34; mittleres Talent erreicht ~72. Test „Karrierebogen“ sichert die Bänder.
+- **Persönliche Eigenschaften** (`makeTraits`, alle aus dem Seed gezogen, Mittel neutral, damit die Streuung das Balancing nicht verschiebt; `tests/individuality.test.js`):
+  - *Reife* (−4 … +5): staucht/streckt die Lernkurve in der Zeit (Frühentwickler lernen schneller und sind früher fertig, Spätzünder langsamer und länger; gleiches Potenzial, anderer Zeitplan).
+  - *Veranlagung je Attribut* (0,6–1,6): Doppel-, Scoring- oder Kopftyp; skaliert den Ertrag genau um den Faktor.
+  - *Obergrenze je Attribut* (Potenzial ± bis 8): Stärken und Schwächen im Endniveau.
+  - *Erholung* (0,8–1,25) und *Verletzungsanfälligkeit* (0,5–2): der Standardplan trägt nur durchschnittliche Erholer; „Empfohlener Plan“ passt die Zahl der Einheiten an.
+  - *Sprunghaftigkeit* (0,6–1,6) steuert die Wochenstreuung des Ertrags (lognormal, Mittel 1), dazu seltene *Durchbrüche* (0,5 % je trainiertem Attribut und Woche, +1 bis +2,5 Punkte).
+  - *Verletzungsdauer:* meist 1–6 Wochen, 8 % schwer (8–30 Wochen).
+  - *Formkurve* (AR(1), Streuung ≈ 2 Punkte, Mental beruhigt): gute und schlechte Phasen über Wochen, wirkt in Match und schnellem Modell als Fähigkeitspunkte.
+  - *Alterungsprofil* (Beginn, Tempo), siehe oben.
+- Kalibrierung (Empfohlener Plan, 150 Seeds je Talent, Ø Stärke mit 22 / 26 / 30 / 34 Jahren; in Klammern p10–p90): Talent 90/97: 66 / 81 / 87 / 89 (mit 26: 75–87); Talent 75/92: 64 / 77 / 83 / 85 (72–83); Talent 50/75: 59 / 67 / 70 / 71. Ein Spieler mit gleichem Talent kann also mit 26 um ~10 Punkte besser oder schlechter sein als sein Nachbar. Die Mittel liegen ~2 Punkte unter dem Stand vor der Streuung (Obergrenzen und Fünf-gegen-Vier-Einheiten-Pläne bremsen im Mittel leicht).
 - Startniveau hängt vom Talent ab (Ø ~31 bei Talent 40, ~46 bei 90). **Wunderkinder** (Talent 95–100, Potenzial 97–99, Start mit 17 bei Ø 80–90, ~3 % der zufälligen Karrieren, auch wählbar) bilden reale Fälle wie Littler ab, der mit 16/17 Weltspitze war; sie erreichen mit 19 Ø > 85.
 - Oberfläche: Spieler-/Trainingsansicht (Plan, Vorschau, Zeitraffer bis Überlastung) und Match mit Rückwirkung (Frische, Erfahrung).
 

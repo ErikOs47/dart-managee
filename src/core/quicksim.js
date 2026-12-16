@@ -44,7 +44,7 @@ export function legWinProb(a, b, aStarts, form = 0) {
 export function quickMatch(players, format, rng, { firstThrower = 0 } = {}) {
   const [a, b] = players;
   const formOf = (p) => rng.gauss() * (2 + 8 * (1 - p.ratings.consistency / 100));
-  const form = formOf(a) - formOf(b);
+  const form = formOf(a) - formOf(b) + (a.formTrend ?? 0) - (b.formTrend ?? 0);
   const sets = [0, 0];
   const total = [0, 0];
   let legs = [0, 0];

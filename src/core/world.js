@@ -6,7 +6,7 @@
 // über das schnelle Modell (quicksim.js). Das Preisgeld speist die 24-Monats-Rangliste. Phase 4 ersetzt
 // diese Wochenturniere durch Kalender, Formate und Qualifikation.
 import { createRng } from './rng.js';
-import { ATTRS, createPlayer, advanceWeek, defaultPlan, overall, weekRng, makeAging, cumulativeDecay } from './player.js';
+import { ATTRS, createPlayer, learningAge, advanceWeek, adaptivePlan, overall, weekRng, makeAging, makeTraits, capOf, cumulativeDecay } from './player.js';
 import { quickMatch } from './quicksim.js';
 import { COUNTRIES, makeName, pickCountry } from './names.js';
 import { rankTable, RANKING_WEEKS } from './ranking.js';
@@ -57,7 +57,9 @@ function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55, s
     // Wer mit 45+ noch mithält, war meist auch ein überdurchschnittliches Talent (zweite Ziehung, die bessere zählt)
     if (survivor && age >= 45) talent = Math.max(talent, Math.round(clamp(mean + rng.gauss() * 18, 10, 90)));
     potential = Math.round(clamp(45 + talent * 0.5 + rng.gauss() * 4, 40, 98)); }
-  const progress = kind === 'prodigy' ? clamp(0.82 + rng.next() * 0.1, 0, 1) : clamp(careerProgress(age) + rng.gauss() * 0.03, 0.3, 1);
+  const traits = makeTraits(rng);
+  // Frühentwickler sind in jungen Jahren weiter, Spätzünder weiter hinten (Zeitstauchung der Lernkurve)
+  const progress = kind === 'prodigy' ? clamp(0.82 + rng.next() * 0.1, 0, 1) : clamp(careerProgress(learningAge(age, traits.maturity).eff) + rng.gauss() * 0.03, 0.3, 1);
   const base = potential * progress;
   let aging = makeAging(rng, talent);
   // Auswahleffekt der Startwelt: wer mit 40+ noch spielt, hat meist ein günstiges Profil (spät, langsam).
@@ -69,8 +71,8 @@ function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55, s
     }
   }
   // Wer schon über seinem Abbaubeginn liegt, hat bereits verloren (je Attribut, nach eigenem Profil)
-  const ratings = Object.fromEntries(ATTRS.map((a) => [a, clamp(base + rng.gauss() * 3 - cumulativeDecay(a, age, aging), 5, potential)]));
-  const p = createPlayer({ aging, id: `p${world.nextId++}`, name, age, talent, potential, ratings, style: randomStyle(rng), seed: rng.int(2 ** 30), experience: clamp((age - 16) * 3, 0, 100) });
+  const ratings = Object.fromEntries(ATTRS.map((a) => [a, clamp(base + rng.gauss() * 3 - cumulativeDecay(a, age, aging), 5, capOf({ potential, traits }, a))]));
+  const p = createPlayer({ aging, traits, id: `p${world.nextId++}`, name, age, talent, potential, ratings, style: randomStyle(rng), seed: rng.int(2 ** 30), experience: clamp((age - 16) * 3, 0, 100) });
   return { ...p, country: country.code };
 }
 
@@ -184,8 +186,7 @@ function rollOver(world, week, rng) {
 export function stepWorld(world) {
   const week = world.week;
   const devRng = weekRng(world.seed, week);
-  const plan = defaultPlan();
-  const players = world.players.map((p) => advanceWeek(p, plan, devRng).player);
+  const players = world.players.map((p) => advanceWeek(p, adaptivePlan(p), devRng).player);
   const { entry, result } = playEvent(players, world.ledger, week, weekRng(world.seed ^ 0x9e3779b9, week));
   const ledger = [...world.ledger, entry].filter((e) => e.week > week - RANKING_WEEKS);
   let next = { ...world, players, ledger, week: week + 1 };

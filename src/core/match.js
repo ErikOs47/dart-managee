@@ -30,7 +30,8 @@ export class Match {
     this.firstThrower = firstThrower;
     this.rng = createRng(seed);
     // Tagesform: Fähigkeitspunkte, schwankt stärker bei geringer Konstanz
-    this.forms = players.map((p) => this.rng.gauss() * (2 + 8 * (1 - p.ratings.consistency / 100)));
+    // + Formkurve (player.formTrend): gute/schlechte Phase aus den Wochen vor dem Match
+    this.forms = players.map((p) => this.rng.gauss() * (2 + 8 * (1 - p.ratings.consistency / 100)) + (p.formTrend ?? 0));
     this.sets = [0, 0];
     this.legs = [0, 0]; // Legs im laufenden Satz
     this.setIndex = 0;

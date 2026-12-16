@@ -1,7 +1,7 @@
 // Spieler- und Trainingsansicht (Phase 2). Zeigt nur an; alle Regeln liegen in core/player.js.
 import {
   ATTRS, ATTR_LABELS, ACTIVITIES, ACTIVITY_LABELS, SLOTS_PER_WEEK, advanceWeek, playWeek, trainingBreakdown,
-  injuryChance, energyOf, overall, decayPerWeek, defaultPlan, agingOf,
+  injuryChance, energyOf, overall, decayPerWeek, recommendedPlan, agingOf, traitsOf, capOf,
 } from '../core/player.js';
 import { createRng } from '../core/rng.js';
 import { TRAINING } from '../core/player.js';
@@ -37,7 +37,7 @@ export class TrainingView {
 
   // Vorschau: dieselbe Rechnung wie die echte Woche (Training ist deterministisch, nur die Verletzung würfelt).
   preview() {
-    return advanceWeek(this.p, this.c.plan, createRng(1)).report;
+    return advanceWeek(this.p, this.c.plan, createRng(1), { noise: false }).report;
   }
 
   render() {
@@ -64,8 +64,10 @@ export class TrainingView {
           <section class="panel">
             <h3>Verfassung</h3>
             <div class="vmeter"><span>Frische</span><div class="mbar"><i style="width:${energyOf(p)}%"></i></div><b>${Math.round(energyOf(p))}</b></div>
+            <p class="small">Form: <b>${this.formWord()}</b> <span class="muted">(${signed(p.formTrend ?? 0, 1)} Fähigkeitspunkte im Match, wechselt über Wochen)</span></p>
             <div class="vmeter"><span>Erfahrung</span><div class="mbar gold"><i style="width:${p.experience}%"></i></div><b>${Math.round(p.experience)}</b></div>
             ${injured ? `<p class="bad">Verletzt: noch ${p.injuredWeeks} ${p.injuredWeeks === 1 ? 'Woche' : 'Wochen'}. Training fällt aus.</p>` : ''}
+            <p class="muted small">Veranlagung: ${this.traitsLabel()}. ▲/▼ an Attributen zeigt starke/schwache Lernanlage; der graue Strich ist deine persönliche Obergrenze.</p>
             <p class="muted small">Alterungsprofil: ${this.agingLabel()}. Leistungsabfall beginnt individuell, Mental und Checkout halten länger.</p>
             <p class="muted small">Frische geht direkt ins Match ein: weniger Frische = mehr Müdigkeit, besonders bei langen Matches und geringer Ausdauer.</p>
             ${this.last ? this.reportBox(this.last) : ''}
@@ -76,13 +78,13 @@ export class TrainingView {
               ${this.c.plan.map((act, i) => `<label>${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][i]}
                 <select data-slot="${i}" ${injured ? 'disabled' : ''}>${ACTIVITIES.map((a) => `<option value="${a}"${a === act ? ' selected' : ''}>${ACTIVITY_LABELS[a]}</option>`).join('')}</select></label>`).join('')}
             </div>
-            <p class="small">${injured ? 'Du bist verletzt: alle Einheiten werden zu Ruhe.' : `Vorschau: Frische nach der Woche <b>${Math.round(100 - prev.fatigueAfter)}</b> (${signed(prev.fatigueBefore - prev.fatigueAfter, 0)}) · Verletzungsrisiko <b class="${injuryChance(prev.fatigueAfter, p.age) > 0 ? 'bad' : ''}">${(injuryChance(prev.fatigueAfter, p.age) * 100).toFixed(1).replace('.', ',')} %</b>`}</p>
-            <p class="muted small">Faustregel: 5 Einheiten + 2 Ruhetage halten die Frische. Ein Match pro Woche kostet zusätzlich etwa 5–15 Frische.</p>
+            <p class="small">${injured ? 'Du bist verletzt: alle Einheiten werden zu Ruhe.' : `Vorschau: Frische nach der Woche <b>${Math.round(100 - prev.fatigueAfter)}</b> (${signed(prev.fatigueBefore - prev.fatigueAfter, 0)}) · Verletzungsrisiko <b class="${injuryChance(prev.fatigueAfter, p.age, traitsOf(p).fragility) > 0 ? 'bad' : ''}">${(injuryChance(prev.fatigueAfter, p.age, traitsOf(p).fragility) * 100).toFixed(1).replace('.', ',')} %</b>`}</p>
+            <p class="muted small">Faustregel: 5 Einheiten + 2 Ruhetage halten die Frische bei durchschnittlicher Erholung (deine: ${this.recoveryWord()}). Ein Match pro Woche kostet zusätzlich etwa 5–15 Frische. „Empfohlener Plan“ passt zu deiner Erholung.</p>
             <div class="actions">
               <button class="primary" data-act="week">Woche spielen</button>
               <button data-act="weeks4">4 Wochen</button>
               <button data-act="year">1 Jahr (stoppt bei Überlastung)</button>
-              <button class="ghost" data-act="preset-balanced">Standardplan</button>
+              <button class="ghost" data-act="preset-balanced">Empfohlener Plan</button>
               <button class="ghost" data-act="preset-rest">Alles Ruhe</button>
             </div>
           </section>
@@ -104,9 +106,11 @@ export class TrainingView {
     const p = this.p;
     const v = p.ratings[a];
     const b = trainingBreakdown(p, a);
+    const apt = traitsOf(p).aptitude[a];
+    const mark = apt >= 1.15 ? '<span class="up" title="starke Veranlagung">▲</span>' : apt <= 0.87 ? '<span class="bad" title="schwache Veranlagung">▼</span>' : '';
     const pg = prev.gains[a] - prev.decay[a];
-    const tip = `Ertrag pro Einheit ${signed(b.gain, 3)} = Basis ${b.base.toFixed(2)} · Talent ${b.talent.toFixed(2)} · Alter ${b.age.toFixed(2)} · Stufe ${b.level.toFixed(2)} · Potenzial-Luft ${b.headroom.toFixed(2)} · Frische ${b.fatigue.toFixed(2)} · Erfahrung ${b.experience.toFixed(2)}${decayPerWeek(a, p.age) > 0 ? ` · Abbau ${(decayPerWeek(a, p.age) * 52).toFixed(2)}/Jahr` : ''}`;
-    return `<div class="arow" title="${esc(tip)}"><span>${ATTR_LABELS[a]}</span><div class="mbar"><i style="width:${v}%"></i><u style="left:${p.potential}%"></u></div><b>${Math.round(v)}</b><em class="${pg < -0.001 ? 'bad' : pg > 0.001 ? 'up' : 'muted'}">${Math.abs(pg) < 0.005 ? '·' : signed(pg)}</em></div>`;
+    const tip = `Ertrag pro Einheit ${signed(b.gain, 3)} = Basis ${b.base.toFixed(2)} · Talent ${b.talent.toFixed(2)} · Alter/Reife ${b.age.toFixed(2)} · Veranlagung ${b.aptitude.toFixed(2)} · Stufe ${b.level.toFixed(2)} · Luft zur Obergrenze ${b.headroom.toFixed(2)} · Frische ${b.fatigue.toFixed(2)} · Erfahrung ${b.experience.toFixed(2)}${decayPerWeek(a, p.age, agingOf(p)) > 0 ? ` · Abbau ${(decayPerWeek(a, p.age, agingOf(p)) * 52).toFixed(2)}/Jahr` : ''}. Der echte Ertrag schwankt von Woche zu Woche.`;
+    return `<div class="arow" title="${esc(tip)}"><span>${ATTR_LABELS[a]} ${mark}</span><div class="mbar"><i style="width:${v}%"></i><u style="left:${capOf(p, a)}%"></u></div><b>${Math.round(v)}</b><em class="${pg < -0.001 ? 'bad' : pg > 0.001 ? 'up' : 'muted'}">${Math.abs(pg) < 0.005 ? '·' : signed(pg)}</em></div>`;
   }
 
   // Grobe Einordnung statt exakter Zahlen: Beginn und Tempo des Leistungsabfalls
@@ -117,9 +121,28 @@ export class TrainingView {
     return `${when}, ${speed}`;
   }
 
+  recoveryWord() {
+    const r = traitsOf(this.p).recovery;
+    return r >= 1.1 ? 'gut' : r <= 0.9 ? 'schwach' : 'durchschnittlich';
+  }
+
+  // Einordnung der persönlichen Eigenschaften in Worten (keine Zahlen: Scouting-Eindruck)
+  traitsLabel() {
+    const t = traitsOf(this.p);
+    const dev = t.maturity <= -1.5 ? 'Frühentwickler' : t.maturity >= 2 ? 'Spätzünder' : 'normale Entwicklung';
+    const frag = t.fragility >= 1.3 ? 'verletzungsanfällig' : t.fragility <= 0.75 ? 'robust' : 'normale Verletzungsanfälligkeit';
+    const vol = t.volatility >= 1.25 ? 'sprunghafter Fortschritt' : t.volatility <= 0.8 ? 'gleichmäßiger Fortschritt' : 'normaler Fortschritt';
+    return `${dev} · Erholung ${this.recoveryWord()} · ${frag} · ${vol}`;
+  }
+
+  formWord() {
+    const f = this.p.formTrend ?? 0;
+    return f >= 3 ? 'Hochform' : f >= 1 ? 'gut' : f > -1 ? 'normal' : f > -3 ? 'schwach' : 'Formtief';
+  }
+
   reportBox(r) {
     const parts = ATTRS.filter((a) => r.gains[a] - r.decay[a] !== 0).map((a) => `${ATTR_LABELS[a]} ${signed(r.gains[a] - r.decay[a])}`);
-    return `<div class="rep"><b>Letzte Woche:</b> ${parts.length ? parts.join(' · ') : 'keine Veränderung'}${r.newInjury ? `<br><span class="bad">Verletzung! ${r.injuredWeeks} Wochen Pause.</span>` : ''}${r.forcedRest ? '<br>Verletzungspause.' : ''}</div>`;
+    return `<div class="rep"><b>Letzte Woche:</b> ${parts.length ? parts.join(' · ') : 'keine Veränderung'}${r.breakthroughs?.length ? `<br><span class="up">Durchbruch: ${r.breakthroughs.map((a) => ATTR_LABELS[a]).join(', ')}!</span>` : ''}${r.newInjury ? `<br><span class="bad">Verletzung! ${r.injuredWeeks} Wochen Pause.</span>` : ''}${r.forcedRest ? '<br>Verletzungspause.' : ''}</div>`;
   }
 
   bind() {
@@ -137,7 +160,7 @@ export class TrainingView {
     else if (act === 'week') this.advance(1);
     else if (act === 'weeks4') this.advance(4);
     else if (act === 'year') this.advance(52, true);
-    else if (act === 'preset-balanced') this.setPlan(defaultPlan());
+    else if (act === 'preset-balanced') this.setPlan(recommendedPlan(this.p));
     else if (act === 'preset-rest') this.setPlan(Array(SLOTS_PER_WEEK).fill('rest'));
     else if (act === 'tab-training') { this.tab = 'training'; this.render(); }
     else if (act === 'tab-welt') { this.tab = 'welt'; this.render(); }

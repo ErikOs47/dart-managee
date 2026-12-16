@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createRng } from '../src/core/rng.js';
-import { ATTRS, overall, createCareer, playWeek } from '../src/core/player.js';
+import { ATTRS, overall, createCareer, playWeek, capOf, learningAge } from '../src/core/player.js';
 import { createWorld, stepWorld, playEvent, seedOrder, careerProgress, retireChance, PRIZE_TOTAL, PRIZES, FIELD, SEEDED, MAX_AGE } from '../src/core/world.js';
 import { rankTable, moneyTable, strengthRank, RANKING_WEEKS, TOUR_CARDS } from '../src/core/ranking.js';
 import { COUNTRIES, makeName } from '../src/core/names.js';
@@ -25,9 +25,9 @@ describe('Generierung', () => {
     expect(new Set(W.players.map((p) => p.id)).size).toBe(480);
     expect(new Set(W.players.map((p) => p.name)).size).toBe(480);
   });
-  it('Werte liegen innerhalb des Potenzials, Alter 16–66, mehrere Länder', () => {
+  it('Werte liegen innerhalb der persönlichen Obergrenzen, Alter 16–66, mehrere Länder', () => {
     for (const p of W.players) {
-      for (const a of ATTRS) { expect(p.ratings[a]).toBeLessThanOrEqual(p.potential + 1e-9); expect(p.ratings[a]).toBeGreaterThan(0); }
+      for (const a of ATTRS) { expect(p.ratings[a]).toBeLessThanOrEqual(capOf(p, a) + 1e-9); expect(p.ratings[a]).toBeGreaterThan(0); }
       expect(p.age).toBeGreaterThanOrEqual(16);
       expect(p.age).toBeLessThanOrEqual(66);
       expect(p.injuredWeeks).toBe(0);

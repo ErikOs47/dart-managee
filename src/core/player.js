@@ -35,6 +35,15 @@ export const TRAINING = {
   decayGrowth: 0.10,     // zusätzlich je Jahr seit Beginn: der Abbau beschleunigt sich langsam
   cleverShift: 6,        // Mental/Checkout bauen erst so viele Jahre später ab …
   cleverRate: 0.7,       // … und langsamer
+  // Streuung der Entwicklung (Mittelwert jeweils neutral)
+  noise: 0.25,           // Standardabweichung (lognormal) des Ertrags je Einheit; × persönliche volatility
+  breakthroughChance: 0.005, // je trainiertem Attribut und Woche: Durchbruch
+  breakthroughBase: 1,   // Punkte, dazu bis +breakthroughSpan, jeweils × Luft zur Obergrenze
+  breakthroughSpan: 1.5,
+  longInjuryChance: 0.08, // Anteil schwerer Verletzungen (8–30 Wochen statt 1–6)
+  formKeep: 0.92,        // Formkurve: Anteil der Vorwoche (AR(1)) …
+  formStep: 0.8,         // … plus Zufallsschritt (× 1,25 − 0,5·Mental/100): Stationäre Streuung ≈ 2 Fähigkeitspunkte
+  formMax: 8,
 };
 
 /** Standard-Alterungsprofil (alte Spielstände ohne Profil): Abbau ab 38, normales Tempo. */
@@ -53,6 +62,46 @@ export function makeAging(rng, talent = 50) {
   return { onset: Math.round(onset * 10) / 10, rate: Math.round(rate * 100) / 100 };
 }
 
+/**
+ * Persönliche Eigenschaften der Entwicklung (alle individuell gezogen, Mittel neutral):
+ *  - maturity (−4 … +5): staucht oder streckt die Lernkurve in der Zeit (siehe learningAge); negativ = Frühentwickler
+ *    (lernt schneller, ist früher fertig), positiv = Spätzünder (lernt langsamer, dafür länger)
+ *  - aptitude je Attribut (0,6–1,6): Veranlagung, wie schnell das Attribut lernt (Scoring-/Doppel-/Kopftyp)
+ *  - caps je Attribut (−8 … +8): Obergrenze = Potenzial + Offset; Stärken und Schwächen im Endniveau
+ *  - recovery (0,8–1,25): Erholungstempo (Ruhe und Grundregeneration)
+ *  - fragility (0,5–2): Verletzungsanfälligkeit
+ *  - volatility (0,6–1,6): wie sprunghaft der Fortschritt von Woche zu Woche ist
+ * Spielstände ohne Eigenschaften nutzen NEUTRAL_TRAITS (alles 1 bzw. 0).
+ */
+export const NEUTRAL_TRAITS = Object.freeze({
+  maturity: 0,
+  aptitude: Object.freeze({ scoring: 1, doubles: 1, checkout: 1, consistency: 1, mental: 1, stamina: 1 }),
+  caps: Object.freeze({ scoring: 0, doubles: 0, checkout: 0, consistency: 0, mental: 0, stamina: 0 }),
+  recovery: 1, fragility: 1, volatility: 1,
+});
+export const traitsOf = (player) => player.traits ?? NEUTRAL_TRAITS;
+const round = (x, d) => Math.round(x * 10 ** d) / 10 ** d + 0; // „+ 0“ macht aus −0 eine 0 (JSON-fest)
+
+export function makeTraits(rng) {
+  const aptitude = {};
+  const caps = {};
+  for (const a of ATTRS) {
+    aptitude[a] = round(clamp(Math.exp(rng.gauss() * 0.2 - 0.02), 0.6, 1.6), 2);
+    caps[a] = round(clamp(rng.gauss() * 4, -8, 8), 1);
+  }
+  return {
+    maturity: round(clamp(rng.gauss() * 2, -4, 5), 1),
+    aptitude,
+    caps,
+    recovery: round(clamp(Math.exp(rng.gauss() * 0.12), 0.8, 1.25), 2),
+    fragility: round(clamp(Math.exp(rng.gauss() * 0.35), 0.5, 2), 2),
+    volatility: round(clamp(Math.exp(rng.gauss() * 0.25), 0.6, 1.6), 2),
+  };
+}
+
+/** Obergrenze eines Attributs: Potenzial plus persönlicher Offset (höchstens 100). */
+export const capOf = (player, attr) => clamp(player.potential + traitsOf(player).caps[attr], 20, 100);
+
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerpTable = (x, table) => {
   if (x <= table[0][0]) return table[0][1];
@@ -69,6 +118,16 @@ const lerpTable = (x, table) => {
 /** Alterskurve für das Lerntempo: jung = schnell, ab Ende zwanzig langsam, danach kaum noch. */
 export function ageFactor(age) {
   return lerpTable(age, [[16, 1.35], [18, 1.3], [22, 1.0], [28, 0.6], [33, 0.3], [38, 0.1], [60, 0.05]]);
+}
+
+/**
+ * Zeitstauchung der Lernkurve durch die Reife: Tempo s = 1 − 0,07·maturity (Frühentwickler s > 1, Spätzünder s < 1).
+ * Wirksames Alter = 16 + (Alter − 16)·s, Lerntempo ×s. Die Fläche unter der Kurve bleibt gleich: wer früh lernt,
+ * erreicht sein Potenzial früher, wer spät lernt, später – nicht ein anderes Niveau.
+ */
+export function learningAge(age, maturity = 0) {
+  const speed = 1 - 0.07 * maturity;
+  return { eff: 16 + (age - 16) * speed, speed };
 }
 
 /** Talent 0–100 → Lernfaktor 0,5–1,5. */
@@ -91,9 +150,10 @@ export function trainingBreakdown(player, attr) {
   const f = {
     base: TRAINING.base,
     talent: talentFactor(player.talent),
-    age: ageFactor(player.age),
+    age: (() => { const l = learningAge(player.age, traitsOf(player).maturity); return ageFactor(l.eff) * l.speed; })(),
+    aptitude: traitsOf(player).aptitude[attr],
     level: levelFactor(player.ratings[attr]),
-    headroom: headroomFactor(player.ratings[attr], player.potential),
+    headroom: headroomFactor(player.ratings[attr], capOf(player, attr)),
     fatigue: fatigueFactor(player.fatigue),
     experience: experienceFactor(attr, player.experience),
   };
@@ -116,6 +176,7 @@ export function toMatchPlayer(player) {
     ratings: { ...player.ratings },
     style: player.style,
     energy: energyOf(player),
+    formTrend: player.formTrend ?? 0, // Formkurve: gute/schlechte Phase wirkt als Fähigkeitspunkte im Match
   };
 }
 
@@ -133,15 +194,19 @@ export function validatePlan(plan) {
  * Neuer Spieler. `ratings` ist optional; ohne Angabe ergeben sich die Werte aus
  * `level` (0–100, mittlere Stärke) und dem Seed (kleine Abweichungen je Attribut).
  */
-export function createPlayer({ id = 'me', name = 'Du', age = 18, talent = 50, potential, level = 35, ratings, style, seed = 1, experience = 0, aging } = {}) {
+export function createPlayer({ id = 'me', name = 'Du', age = 18, talent = 50, potential, level = 35, ratings, style, seed = 1, experience = 0, aging, traits } = {}) {
   const rng = createRng(seed);
   const pot = clamp(potential ?? Math.round(45 + talent * 0.5), 1, 100);
-  const base = ratings ?? Object.fromEntries(ATTRS.map((a) => [a, clamp(level + rng.gauss() * 4, 5, Math.min(pot, 100))]));
+  const tr = traits ?? makeTraits(createRng((Math.imul(seed >>> 0, 2246822519) + 374761393) >>> 0)); // eigener Strom: Startwerte bleiben unberührt
+  const cap = (a) => clamp(pot + tr.caps[a], 20, 100);
+  const base = ratings ?? Object.fromEntries(ATTRS.map((a) => [a, clamp(level + rng.gauss() * 4, 5, cap(a))]));
   return {
     id, name, age, talent, potential: pot,
     ratings: { ...base },
     experience,
     aging: aging ?? makeAging(rng, talent), // nach den Werten gezogen: bestehende Zufallsfolgen bleiben gleich
+    traits: tr,
+    formTrend: 0,
     fatigue: 0,
     injuredWeeks: 0,
     style: style ?? { scoringTarget: 20, favDouble: 16, aggression: 0.7 },
@@ -170,43 +235,61 @@ export function cumulativeDecay(attr, age, aging = DEFAULT_AGING) {
 }
 
 /** Verletzungswahrscheinlichkeit der Woche aus der Erschöpfung am Ende der Woche. */
-export function injuryChance(fatigue, age = 25) {
+export function injuryChance(fatigue, age = 25, fragility = 1) {
   const over = clamp((fatigue - TRAINING.injuryFatigue) / (100 - TRAINING.injuryFatigue), 0, 1);
   const older = clamp((age - 30) / 20, 0, 1) * 0.02;
-  return over === 0 ? 0 : over * TRAINING.injuryMaxChance + older;
+  return over === 0 ? 0 : clamp((over * TRAINING.injuryMaxChance + older) * fragility, 0, 0.5);
 }
 
 /**
  * Eine Trainingswoche. Reine Funktion: Eingabespieler bleibt unverändert.
  * Verletzt (`injuredWeeks > 0`) wird jede Einheit zur Ruhe.
- * Der RNG wird pro Woche immer genau einmal für die Verletzung befragt (+ einmal für die Dauer, falls verletzt).
+ * Zufall (feste Reihenfolge, nur von Plan und Zustand abhängig): je Einheit ein Ertragsfaktor, je trainiertem Attribut
+ * eine Durchbruch-Probe, dann Verletzung (+ Dauer, falls verletzt) und der Schritt der Formkurve.
+ * `noise: false` rechnet den Erwartungswert ohne Ertragsstreuung und Durchbrüche (für Vorschauen).
  * Rückgabe: { player, report }.
  */
-export function advanceWeek(player, plan, rng) {
+export function advanceWeek(player, plan, rng, { noise = true } = {}) {
   validatePlan(plan);
+  const tr = traitsOf(player);
   const next = { ...player, ratings: { ...player.ratings } };
   const injured = player.injuredWeeks > 0;
   const gains = Object.fromEntries(ATTRS.map((a) => [a, 0]));
   const counts = {};
+  const sigma = TRAINING.noise * tr.volatility;
   let fatigue = player.fatigue;
   let units = 0;
 
   for (const act of plan) {
     const eff = injured ? 'rest' : act;
     if (eff === 'rest') {
-      fatigue -= TRAINING.restRecovery;
+      fatigue -= TRAINING.restRecovery * tr.recovery;
       continue;
     }
     units++;
     const n = (counts[eff] = (counts[eff] ?? 0) + 1);
     const b = trainingBreakdown({ ...next, fatigue: clamp(fatigue, 0, 100) }, eff);
-    const gain = b.gain * Math.pow(TRAINING.repeatDecay, n - 1);
-    next.ratings[eff] = Math.min(next.potential, next.ratings[eff] + gain);
-    gains[eff] += gain;
+    const luck = noise ? Math.exp(sigma * rng.gauss() - (sigma * sigma) / 2) : 1;
+    const before = next.ratings[eff];
+    next.ratings[eff] = Math.min(capOf(next, eff), before + b.gain * Math.pow(TRAINING.repeatDecay, n - 1) * luck);
+    gains[eff] += next.ratings[eff] - before;
     fatigue += eff === 'stamina' ? TRAINING.fatiguePerStaminaUnit : TRAINING.fatiguePerUnit;
   }
 
-  fatigue -= TRAINING.weeklyRecovery + (6 * next.ratings.stamina) / 100;
+  // Durchbrüche: seltene Sprünge in einem trainierten Attribut (kleiner, wenn es nah an der Obergrenze liegt)
+  const breakthroughs = [];
+  if (noise) {
+    for (const a of ATTRS) {
+      if (!counts[a] || rng.next() >= TRAINING.breakthroughChance) continue;
+      const bonus = (TRAINING.breakthroughBase + rng.next() * TRAINING.breakthroughSpan) * headroomFactor(next.ratings[a], capOf(next, a));
+      const before = next.ratings[a];
+      next.ratings[a] = Math.min(capOf(next, a), before + bonus);
+      gains[a] += next.ratings[a] - before;
+      if (next.ratings[a] > before) breakthroughs.push(a);
+    }
+  }
+
+  fatigue -= (TRAINING.weeklyRecovery + (6 * next.ratings.stamina) / 100) * tr.recovery;
   fatigue = clamp(fatigue, 0, 100);
 
   // Alterung (nach dem Training): trainieren kann den Abbau nur ausgleichen
@@ -216,31 +299,56 @@ export function advanceWeek(player, plan, rng) {
     if (d > 0) { next.ratings[a] = Math.max(1, next.ratings[a] - d); decay[a] = d; }
   }
 
-  // Verletzung
+  // Verletzung: meist 1–6 Wochen, selten ein schwerer Ausfall (8–30)
   let injuredWeeks = Math.max(0, player.injuredWeeks - 1);
   let newInjury = false;
   const roll = rng.next();
-  if (!injured && roll < injuryChance(fatigue, player.age)) {
-    injuredWeeks = 1 + rng.int(6);
+  if (!injured && roll < injuryChance(fatigue, player.age, tr.fragility)) {
+    injuredWeeks = rng.next() < TRAINING.longInjuryChance ? 8 + rng.int(23) : 1 + rng.int(6);
     newInjury = true;
   }
+
+  // Formkurve: gute und schlechte Phasen über Wochen; Mental beruhigt sie
+  const step = TRAINING.formStep * (1.25 - (0.5 * clamp(next.ratings.mental, 0, 100)) / 100);
+  next.formTrend = clamp((player.formTrend ?? 0) * TRAINING.formKeep + step * rng.gauss(), -TRAINING.formMax, TRAINING.formMax);
 
   next.fatigue = fatigue;
   next.injuredWeeks = injuredWeeks;
   next.age = player.age + 1 / 52;
   return {
     player: next,
-    report: { gains, decay, fatigueBefore: player.fatigue, fatigueAfter: fatigue, units, forcedRest: injured, newInjury, injuredWeeks },
+    report: { gains, decay, fatigueBefore: player.fatigue, fatigueAfter: fatigue, units, forcedRest: injured, newInjury, injuredWeeks, breakthroughs, formTrend: next.formTrend },
   };
 }
 
-/** Rechnet mehrere Wochen mit demselben Plan (Seed → exakt reproduzierbar). */
+/**
+ * Empfohlener Plan für diesen Spieler: so viele der fünf Standard-Einheiten, wie seine Erholung trägt
+ * (Erschöpfungsbilanz ≤ 0 im Erwartungswert, gemessen bei mittlerer Erschöpfung 30). Gute Erholer behalten 5, schlechte 4 oder 3.
+ */
+export function recommendedPlan(player) {
+  const order = ['scoring', 'doubles', 'checkout', 'consistency', 'mental'];
+  for (let units = 5; units >= 2; units--) {
+    const plan = [...order.slice(0, units), ...Array(SLOTS_PER_WEEK - units).fill('rest')];
+    const probe = { ...player, fatigue: 30, injuredWeeks: 0 };
+    if (advanceWeek(probe, plan, createRng(1), { noise: false }).report.fatigueAfter <= 30.5) return plan;
+  }
+  return Array(SLOTS_PER_WEEK).fill('rest');
+}
+
+/** Plan, wie ihn ein KI-Spieler wählt: bei Erschöpfung weniger Einheiten, verletzt nur Ruhe. */
+export function adaptivePlan(player) {
+  if (player.fatigue >= 60) return ['scoring', 'doubles', 'rest', 'rest', 'rest', 'rest', 'rest'];
+  if (player.fatigue >= 40) return ['scoring', 'doubles', 'consistency', 'checkout', 'rest', 'rest', 'rest'];
+  return defaultPlan();
+}
+
+/** Rechnet mehrere Wochen mit demselben Plan oder einer Planfunktion (Seed → exakt reproduzierbar). */
 export function simulateWeeks(player, plan, weeks, seed = 1) {
   const rng = createRng(seed);
   let p = player;
   const reports = [];
   for (let i = 0; i < weeks; i++) {
-    const r = advanceWeek(p, plan, rng);
+    const r = advanceWeek(p, typeof plan === 'function' ? plan(p) : plan, rng); // plan: Array oder (Spieler) → Array
     p = r.player;
     reports.push(r.report);
   }
@@ -296,10 +404,11 @@ export function createCareer({ name = 'Du', seed = 1, age, level, archetype = 'r
     start = 34 + (talent - 40) * 0.3 + rng.gauss() * 2;
     age ??= 18;
   }
+  const player = createPlayer({ name, age, talent, potential, level: level ?? start, seed: seed + 1 });
   return {
     v: CAREER_VERSION, seed, week: 0, archetype: kind,
-    player: createPlayer({ name, age, talent, potential, level: level ?? start, seed: seed + 1 }),
-    plan: defaultPlan(),
+    player,
+    plan: recommendedPlan(player), // passt zur persönlichen Erholung (Standardplan nur bei durchschnittlicher)
     log: [],
   };
 }

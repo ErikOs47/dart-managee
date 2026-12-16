@@ -3,11 +3,13 @@ import { createRng } from '../src/core/rng.js';
 import {
   ATTRS, createPlayer, advanceWeek, simulateWeeks, defaultPlan, validatePlan, trainingBreakdown, ageFactor, talentFactor,
   fatigueFactor, headroomFactor, decayPerWeek, cumulativeDecay, makeAging, DEFAULT_AGING, agingOf, injuryChance, energyOf, toMatchPlayer, overall, applyMatchFatigue,
-  applyMatchExperience, TRAINING,
+  applyMatchExperience, TRAINING, NEUTRAL_TRAITS, makeTraits, traitsOf, capOf, learningAge, recommendedPlan, adaptivePlan,
 } from '../src/core/player.js';
 import { Match, FORMATS } from '../src/core/match.js';
 
 const young = (o = {}) => createPlayer({ age: 18, talent: 70, potential: 90, level: 40, seed: 3, ...o });
+const EXACT = { noise: false }; // Erwartungswert ohne Ertragsstreuung
+const NEUTRAL = { traits: NEUTRAL_TRAITS };
 const plan = (...a) => { const p = [...a]; while (p.length < 7) p.push('rest'); return p; };
 
 describe('Faktoren', () => {
@@ -55,33 +57,33 @@ describe('Training', () => {
   });
   it('wiederholte Einheiten derselben Art zählen weniger (Faktor 0,85)', () => {
     const p = young();
-    const one = advanceWeek(p, plan('doubles'), createRng(1)).report.gains.doubles;
-    const two = advanceWeek(p, plan('doubles', 'doubles'), createRng(1)).report.gains.doubles;
+    const one = advanceWeek(p, plan('doubles'), createRng(1), EXACT).report.gains.doubles;
+    const two = advanceWeek(p, plan('doubles', 'doubles'), createRng(1), EXACT).report.gains.doubles;
     expect(two).toBeCloseTo(one * (1 + TRAINING.repeatDecay) - 0, 1); // zweite Einheit ist kleiner als die erste
     expect(two).toBeLessThan(one * 2);
   });
   it('Gewinn pro Einheit entspricht dem erklärten Produkt der Faktoren', () => {
     const p = young();
     const b = trainingBreakdown(p, 'mental');
-    const g = advanceWeek(p, plan('mental'), createRng(1)).report.gains.mental;
+    const g = advanceWeek(p, plan('mental'), createRng(1), EXACT).report.gains.mental;
     expect(g).toBeCloseTo(b.gain, 12);
-    expect(b.gain).toBeCloseTo(b.base * b.talent * b.age * b.level * b.headroom * b.fatigue * b.experience, 12);
+    expect(b.gain).toBeCloseTo(b.base * b.talent * b.age * b.aptitude * b.level * b.headroom * b.fatigue * b.experience, 12);
   });
   it('bessere Talente und Jüngere lernen schneller', () => {
-    const g = (o) => advanceWeek(young(o), plan('scoring'), createRng(1)).report.gains.scoring;
+    const g = (o) => advanceWeek(young(o), plan('scoring'), createRng(1), EXACT).report.gains.scoring;
     expect(g({ talent: 90 })).toBeGreaterThan(g({ talent: 30 }));
     expect(g({ age: 19 })).toBeGreaterThan(g({ age: 31 }));
   });
   it('Erfahrung beschleunigt nur Mental und Checkout', () => {
-    const g = (a, e) => advanceWeek(young({ experience: e }), plan(a), createRng(1)).report.gains[a];
+    const g = (a, e) => advanceWeek(young({ experience: e }), plan(a), createRng(1), EXACT).report.gains[a];
     expect(g('mental', 100)).toBeCloseTo(g('mental', 0) * 2, 10);
     expect(g('checkout', 50)).toBeCloseTo(g('checkout', 0) * 1.5, 10);
     expect(g('scoring', 100)).toBeCloseTo(g('scoring', 0), 12);
   });
-  it('Wert überschreitet nie das Potenzial', () => {
+  it('Wert überschreitet nie die persönliche Obergrenze (Potenzial + Offset je Attribut)', () => {
     const p = young({ potential: 45, level: 44 });
     const { player } = simulateWeeks(p, plan('scoring', 'scoring', 'scoring', 'scoring'), 200, 5);
-    for (const a of ATTRS) expect(player.ratings[a]).toBeLessThanOrEqual(45 + 1e-9);
+    for (const a of ATTRS) expect(player.ratings[a]).toBeLessThanOrEqual(capOf(p, a) + 1e-9);
   });
   it('lehnt ungültige Pläne ab', () => {
     expect(() => validatePlan(['scoring'])).toThrow();
@@ -110,8 +112,8 @@ describe('Erschöpfung und Verletzung', () => {
     const sum = (r) => Object.values(r.gains).reduce((x, y) => x + y, 0);
     expect(sum(reports[3])).toBeLessThan(sum(reports[0]));
   });
-  it('Standardplan (5 Einheiten, 2 Ruhetage) hält die Erschöpfung ohne Matches bei 0', () => {
-    const { reports } = simulateWeeks(young(), defaultPlan(), 104, 3);
+  it('Standardplan (5 Einheiten, 2 Ruhetage) hält bei durchschnittlicher Erholung die Erschöpfung bei 0', () => {
+    const { reports } = simulateWeeks(young(NEUTRAL), defaultPlan(), 104, 3);
     expect(Math.max(...reports.map((r) => r.fatigueAfter))).toBeLessThan(5);
   });
   it('Ein Match pro Woche zusätzlich zum Standardplan staut Erschöpfung auf (Zielkonflikt)', () => {
@@ -138,7 +140,7 @@ describe('Erschöpfung und Verletzung', () => {
     expect(advanceWeek(w2.player, defaultPlan(), createRng(1)).report.units).toBeGreaterThan(0);
   });
   it('Statistik: Dauerbelastung verletzt öfter als moderates Training (viele Seeds)', () => {
-    const count = (pl) => { let n = 0; for (let s = 1; s <= 60; s++) n += simulateWeeks(young(), pl, 26, s).reports.filter((r) => r.newInjury).length; return n; };
+    const count = (pl) => { let n = 0; for (let s = 1; s <= 60; s++) n += simulateWeeks(young(NEUTRAL), pl, 26, s).reports.filter((r) => r.newInjury).length; return n; };
     const hard = count(['scoring', 'doubles', 'consistency', 'mental', 'checkout', 'scoring', 'rest']);
     const moderate = count(defaultPlan());
     expect(moderate).toBe(0);
@@ -268,7 +270,7 @@ describe('Karrierebogen (Spielbarkeit)', () => {
   const finalOf = (p, pl, weeks, seed) => simulateWeeks(p, pl, weeks, seed).player;
   it('guter Plan: Talent ab 18 erreicht in 10 Jahren Profiniveau, ohne Training nicht', () => {
     const p = createPlayer({ age: 18, talent: 75, potential: 92, level: 40, seed: 11 });
-    const trained = finalOf(p, defaultPlan(), 52 * 10, 9);
+    const trained = finalOf(p, adaptivePlan, 52 * 10, 9);
     const idle = finalOf(p, plan(), 52 * 10, 9);
     expect(overall(trained.ratings)).toBeGreaterThan(70);
     expect(overall(trained.ratings)).toBeLessThan(93);
@@ -277,7 +279,7 @@ describe('Karrierebogen (Spielbarkeit)', () => {
   it('mittleres Talent braucht deutlich länger als ein Ausnahmetalent', () => {
     const a = createPlayer({ age: 18, talent: 90, potential: 97, level: 40, seed: 1 });
     const b = createPlayer({ age: 18, talent: 40, potential: 70, level: 40, seed: 1 });
-    expect(overall(finalOf(a, defaultPlan(), 52 * 8, 4).ratings)).toBeGreaterThan(overall(finalOf(b, defaultPlan(), 52 * 8, 4).ratings) + 10);
+    expect(overall(finalOf(a, adaptivePlan, 52 * 8, 4).ratings)).toBeGreaterThan(overall(finalOf(b, adaptivePlan, 52 * 8, 4).ratings) + 10);
   });
   it('Spezialisierung: nur Scoring trainiert Scoring höher als der Allround-Plan', () => {
     const p = createPlayer({ age: 20, talent: 60, potential: 90, level: 40, seed: 2 });
