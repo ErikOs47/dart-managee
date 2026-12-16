@@ -1,7 +1,7 @@
 // Spieler- und Trainingsansicht (Phase 2). Zeigt nur an; alle Regeln liegen in core/player.js.
 import {
   ATTRS, ATTR_LABELS, ACTIVITIES, ACTIVITY_LABELS, SLOTS_PER_WEEK, advanceWeek, playWeek, trainingBreakdown,
-  injuryChance, energyOf, overall, decayPerWeek, defaultPlan,
+  injuryChance, energyOf, overall, decayPerWeek, defaultPlan, agingOf,
 } from '../core/player.js';
 import { createRng } from '../core/rng.js';
 import { TRAINING } from '../core/player.js';
@@ -66,6 +66,7 @@ export class TrainingView {
             <div class="vmeter"><span>Frische</span><div class="mbar"><i style="width:${energyOf(p)}%"></i></div><b>${Math.round(energyOf(p))}</b></div>
             <div class="vmeter"><span>Erfahrung</span><div class="mbar gold"><i style="width:${p.experience}%"></i></div><b>${Math.round(p.experience)}</b></div>
             ${injured ? `<p class="bad">Verletzt: noch ${p.injuredWeeks} ${p.injuredWeeks === 1 ? 'Woche' : 'Wochen'}. Training fällt aus.</p>` : ''}
+            <p class="muted small">Alterungsprofil: ${this.agingLabel()}. Leistungsabfall beginnt individuell, Mental und Checkout halten länger.</p>
             <p class="muted small">Frische geht direkt ins Match ein: weniger Frische = mehr Müdigkeit, besonders bei langen Matches und geringer Ausdauer.</p>
             ${this.last ? this.reportBox(this.last) : ''}
           </section>
@@ -106,6 +107,14 @@ export class TrainingView {
     const pg = prev.gains[a] - prev.decay[a];
     const tip = `Ertrag pro Einheit ${signed(b.gain, 3)} = Basis ${b.base.toFixed(2)} · Talent ${b.talent.toFixed(2)} · Alter ${b.age.toFixed(2)} · Stufe ${b.level.toFixed(2)} · Potenzial-Luft ${b.headroom.toFixed(2)} · Frische ${b.fatigue.toFixed(2)} · Erfahrung ${b.experience.toFixed(2)}${decayPerWeek(a, p.age) > 0 ? ` · Abbau ${(decayPerWeek(a, p.age) * 52).toFixed(2)}/Jahr` : ''}`;
     return `<div class="arow" title="${esc(tip)}"><span>${ATTR_LABELS[a]}</span><div class="mbar"><i style="width:${v}%"></i><u style="left:${p.potential}%"></u></div><b>${Math.round(v)}</b><em class="${pg < -0.001 ? 'bad' : pg > 0.001 ? 'up' : 'muted'}">${Math.abs(pg) < 0.005 ? '·' : signed(pg)}</em></div>`;
+  }
+
+  // Grobe Einordnung statt exakter Zahlen: Beginn und Tempo des Leistungsabfalls
+  agingLabel() {
+    const { onset, rate } = agingOf(this.p);
+    const when = onset < 35 ? 'früher Beginn' : onset > 42 ? 'später Beginn' : 'normaler Beginn';
+    const speed = rate < 0.8 ? 'langsamer Abbau' : rate > 1.25 ? 'schneller Abbau' : 'normaler Abbau';
+    return `${when}, ${speed}`;
   }
 
   reportBox(r) {

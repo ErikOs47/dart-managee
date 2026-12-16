@@ -6,7 +6,7 @@
 // über das schnelle Modell (quicksim.js). Das Preisgeld speist die 24-Monats-Rangliste. Phase 4 ersetzt
 // diese Wochenturniere durch Kalender, Formate und Qualifikation.
 import { createRng } from './rng.js';
-import { ATTRS, createPlayer, advanceWeek, defaultPlan, overall, weekRng, PRODIGY_CHANCE } from './player.js';
+import { ATTRS, createPlayer, advanceWeek, defaultPlan, overall, weekRng, makeAging, cumulativeDecay } from './player.js';
 import { quickMatch } from './quicksim.js';
 import { COUNTRIES, makeName, pickCountry } from './names.js';
 import { rankTable, RANKING_WEEKS } from './ranking.js';
@@ -19,7 +19,7 @@ export const ROUND_LEGS = [5, 5, 6, 6, 7, 8, 9];                       // Legs z
 export const ROUND_NAMES = ['Letzte 128', 'Letzte 64', 'Letzte 32', 'Letzte 16', 'Viertelfinale', 'Halbfinale', 'Finale'];
 export const PRIZE_TOTAL = 64 * 500 + 32 * 1000 + 16 * 2000 + 8 * 3500 + 4 * 6000 + 2 * 10000 + 16000 + 30000;
 export const WORLD_PRODIGY_CHANCE = 0.004; // pro Nachwuchsspieler (Wunderkinder sind echte Ausnahmen)
-export const MAX_AGE = 48;
+export const MAX_AGE = 70; // harte Obergrenze; reale Spieler hören meist früher auf, wenn sie nicht mehr mithalten
 const NEWS_KEEP = 80;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -29,10 +29,10 @@ const lerpTable = (x, t) => {
   return t.at(-1)[1];
 };
 
-/** Anteil des Potenzials, den ein Spieler dieses Alters im Schnitt erreicht hat (Start der Welt, Nachwuchs). */
-export const careerProgress = (age) => lerpTable(age, [[16, 0.5], [17, 0.58], [18, 0.65], [20, 0.75], [22, 0.84], [26, 0.94], [30, 0.99], [34, 1], [38, 0.96], [42, 0.9], [48, 0.82]]);
+/** Anteil des Potenzials, den ein Spieler dieses Alters im Aufbau erreicht hat; der Abbau kommt aus dem Alterungsprofil. */
+export const careerProgress = (age) => lerpTable(age, [[16, 0.5], [17, 0.58], [18, 0.65], [20, 0.75], [22, 0.84], [26, 0.94], [30, 0.99], [34, 1], [90, 1]]);
 
-const AGE_BANDS = [[16, 19, 20], [20, 25, 30], [26, 31, 30], [32, 37, 14], [38, 44, 6]]; // [von, bis, Gewicht]
+const AGE_BANDS = [[16, 19, 18], [20, 25, 27], [26, 31, 28], [32, 37, 16], [38, 44, 8], [45, 54, 4], [55, 66, 0.6]]; // [von, bis, Gewicht]
 function sampleAge(rng) {
   const total = AGE_BANDS.reduce((t, b) => t + b[2], 0);
   let x = rng.next() * total;
@@ -46,17 +46,31 @@ function randomStyle(rng) {
 }
 
 /** Ein Weltspieler. `kind`: 'normal' | 'prodigy'. Werte folgen Alter und Potenzial (careerProgress). */
-function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55 }) {
+function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55, survivor = false }) {
   const country = pickCountry(rng);
   const name = makeName(country, rng, names);
   let talent;
   let potential;
   if (kind === 'prodigy') { talent = Math.round(95 + rng.next() * 5); potential = Math.round(97 + rng.next() * 2); }
-  else { talent = Math.round(clamp(mean + rng.gauss() * 18, 10, 90)); potential = Math.round(clamp(45 + talent * 0.5 + rng.gauss() * 4, 40, 98)); }
+  else {
+    talent = Math.round(clamp(mean + rng.gauss() * 18, 10, 90));
+    // Wer mit 45+ noch mithält, war meist auch ein überdurchschnittliches Talent (zweite Ziehung, die bessere zählt)
+    if (survivor && age >= 45) talent = Math.max(talent, Math.round(clamp(mean + rng.gauss() * 18, 10, 90)));
+    potential = Math.round(clamp(45 + talent * 0.5 + rng.gauss() * 4, 40, 98)); }
   const progress = kind === 'prodigy' ? clamp(0.82 + rng.next() * 0.1, 0, 1) : clamp(careerProgress(age) + rng.gauss() * 0.03, 0.3, 1);
   const base = potential * progress;
-  const ratings = Object.fromEntries(ATTRS.map((a) => [a, clamp(base + rng.gauss() * 3, 5, potential)]));
-  const p = createPlayer({ id: `p${world.nextId++}`, name, age, talent, potential, ratings, style: randomStyle(rng), seed: rng.int(2 ** 30), experience: clamp((age - 16) * 3, 0, 100) });
+  let aging = makeAging(rng, talent);
+  // Auswahleffekt der Startwelt: wer mit 40+ noch spielt, hat meist ein günstiges Profil (spät, langsam).
+  // Je älter, desto mehr Ziehungen; behalten wird das Profil mit dem geringsten bisherigen Abbau.
+  if (survivor && age >= 40) {
+    for (let t = Math.floor((age - 38) / 4); t > 0; t--) {
+      const cand = makeAging(rng, talent);
+      if (cumulativeDecay('scoring', age, cand) < cumulativeDecay('scoring', age, aging)) aging = cand;
+    }
+  }
+  // Wer schon über seinem Abbaubeginn liegt, hat bereits verloren (je Attribut, nach eigenem Profil)
+  const ratings = Object.fromEntries(ATTRS.map((a) => [a, clamp(base + rng.gauss() * 3 - cumulativeDecay(a, age, aging), 5, potential)]));
+  const p = createPlayer({ aging, id: `p${world.nextId++}`, name, age, talent, potential, ratings, style: randomStyle(rng), seed: rng.int(2 ** 30), experience: clamp((age - 16) * 3, 0, 100) });
   return { ...p, country: country.code };
 }
 
@@ -66,7 +80,7 @@ export function createWorld({ seed = 1, size = 480 } = {}) {
   const rng = createRng(seed);
   const world = { v: WORLD_VERSION, seed, size, week: 0, nextId: 1, players: [], retired: [], ledger: [], news: [], history: [] };
   const names = new Set();
-  for (let i = 0; i < size; i++) world.players.push(makeWorldPlayer(world, rng, names, { age: sampleAge(rng) }));
+  for (let i = 0; i < size; i++) world.players.push(makeWorldPlayer(world, rng, names, { age: sampleAge(rng), survivor: true }));
   // Vorgeschichte: Turniere ohne Entwicklung, Wochen −104 … −1
   for (let w = -RANKING_WEEKS; w < 0; w++) {
     const { entry } = playEvent(world.players, world.ledger, w, weekRng(seed ^ 0x9e3779b9, w));
@@ -123,6 +137,18 @@ export function playEvent(players, ledger, week, rng) {
   return { entry: { week, prizes }, result: { winner: alive[0], finalist, rounds, field } };
 }
 
+/**
+ * Wahrscheinlichkeit, dass ein Spieler zum Jahreswechsel aufhört. Entscheidend ist, ob er noch mithält
+ * (Rang), nicht allein das Alter: wer oben bleibt, spielt weiter (auch jenseits der 50); wer abgehängt ist
+ * und älter wird, hört bald auf. Das Alter verschärft jeweils (×0,3 mit 33 → ×1,7 mit 45 → ×2,9 mit 55).
+ */
+export function retireChance(age, rank) {
+  if (age >= MAX_AGE) return 1;
+  if (age < 33) return 0;
+  const level = rank <= 16 ? 0.01 : rank <= 64 ? 0.025 : rank <= 128 ? 0.05 : rank <= 256 ? 0.1 : 0.15;
+  return clamp(level * (0.3 + 0.12 * (age - 33)), 0, 0.6);
+}
+
 /** Jahreswechsel: Karriereenden und Nachwuchs. Gibt { players, retired, news } zurück. */
 function rollOver(world, week, rng) {
   const table = rankTable(world.players, world.ledger, week);
@@ -130,15 +156,12 @@ function rollOver(world, week, rng) {
   const news = [];
   const stay = [];
   const retired = [];
-  const sorted = world.players.map((p) => overall(p.ratings)).sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
   for (const p of world.players) {
     const age = Math.floor(p.age);
-    const weak = overall(p.ratings) < median - 10 ? 0.06 : 0;
-    const chance = age >= MAX_AGE ? 1 : age < 36 ? 0 : clamp((age - 35) * 0.06 + weak, 0, 0.9);
-    if (rng.next() < chance) {
-      retired.push({ id: p.id, name: p.name, country: p.country, age, bestRank: rankOf.get(p.id) });
-      if (rankOf.get(p.id) <= 50) news.push({ week, text: `${p.name} (${age}, ${COUNTRIES.find((c) => c.code === p.country)?.name ?? p.country}) beendet die Karriere, Weltranglistenplatz ${rankOf.get(p.id)}.` });
+    const rank = rankOf.get(p.id);
+    if (rng.next() < retireChance(age, rank)) {
+      retired.push({ id: p.id, name: p.name, country: p.country, age, bestRank: rank });
+      if (rank <= 50) news.push({ week, text: `${p.name} (${age}, ${COUNTRIES.find((c) => c.code === p.country)?.name ?? p.country}) beendet die Karriere, Weltranglistenplatz ${rank}.` });
     } else stay.push(p);
   }
   const next = { ...world, players: stay };

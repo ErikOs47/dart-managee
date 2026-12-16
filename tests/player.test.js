@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createRng } from '../src/core/rng.js';
 import {
   ATTRS, createPlayer, advanceWeek, simulateWeeks, defaultPlan, validatePlan, trainingBreakdown, ageFactor, talentFactor,
-  fatigueFactor, headroomFactor, decayPerWeek, injuryChance, energyOf, toMatchPlayer, overall, applyMatchFatigue,
+  fatigueFactor, headroomFactor, decayPerWeek, cumulativeDecay, makeAging, DEFAULT_AGING, agingOf, injuryChance, energyOf, toMatchPlayer, overall, applyMatchFatigue,
   applyMatchExperience, TRAINING,
 } from '../src/core/player.js';
 import { Match, FORMATS } from '../src/core/match.js';
@@ -151,24 +151,80 @@ describe('Erschöpfung und Verletzung', () => {
   });
 });
 
-describe('Alterung', () => {
-  it('kein Abbau vor 34 (körperlich) bzw. 40 (Mental/Checkout)', () => {
-    expect(decayPerWeek('scoring', 33)).toBe(0);
-    expect(decayPerWeek('mental', 39)).toBe(0);
-    expect(decayPerWeek('scoring', 36)).toBeGreaterThan(0);
-    expect(decayPerWeek('mental', 36)).toBe(0);
+describe('Alterung (persönliches Profil)', () => {
+  const EARLY = { onset: 33, rate: 1.5 };
+  const LATE = { onset: 47, rate: 0.6 };
+  it('kein Abbau vor dem Beginn; Mental/Checkout beginnen 6 Jahre später', () => {
+    expect(decayPerWeek('scoring', 38, DEFAULT_AGING)).toBe(0);
+    expect(decayPerWeek('scoring', 38.5, DEFAULT_AGING)).toBeGreaterThan(0);
+    for (const a of ['mental', 'checkout']) {
+      expect(decayPerWeek(a, 43.9, DEFAULT_AGING)).toBe(0);
+      expect(decayPerWeek(a, 44.5, DEFAULT_AGING)).toBeGreaterThan(0);
+    }
+    for (const a of ATTRS) expect(decayPerWeek(a, 20, EARLY)).toBe(0);
   });
-  it('Kopf-Attribute bauen später und langsamer ab als körperliche', () => {
-    expect(decayPerWeek('mental', 44)).toBeLessThan(decayPerWeek('scoring', 44));
-    expect(decayPerWeek('checkout', 44)).toBeLessThan(decayPerWeek('doubles', 44));
+  it('Kopf-Attribute bauen langsamer ab als körperliche (Faktor 0,7 und später)', () => {
+    expect(decayPerWeek('mental', 50)).toBeLessThan(decayPerWeek('scoring', 50));
+    expect(decayPerWeek('checkout', 50)).toBeLessThan(decayPerWeek('doubles', 50));
   });
-  it('ein 40-Jähriger verliert ohne Training pro Jahr ~2 Punkte Scoring', () => {
-    const p = createPlayer({ age: 40, talent: 50, potential: 80, ratings: Object.fromEntries(ATTRS.map((a) => [a, 70])) });
+  it('Tempo skaliert linear, der Abbau beschleunigt sich mit den Jahren', () => {
+    expect(decayPerWeek('scoring', 45, { onset: 38, rate: 2 })).toBeCloseTo(2 * decayPerWeek('scoring', 45, { onset: 38, rate: 1 }), 12);
+    expect(decayPerWeek('scoring', 48, DEFAULT_AGING)).toBeGreaterThan(decayPerWeek('scoring', 40, DEFAULT_AGING));
+  });
+  it('cumulativeDecay ist das Integral des Wochenabbaus (Summe über 20 Jahre ab Beginn, ±1,5 %)', () => {
+    for (const aging of [DEFAULT_AGING, EARLY, LATE]) {
+      let sum = 0;
+      for (let w = 0; w < 52 * 20; w++) sum += decayPerWeek('scoring', aging.onset + w / 52, aging);
+      const exact = cumulativeDecay('scoring', aging.onset + 20, aging);
+      expect(Math.abs(sum - exact) / exact).toBeLessThan(0.015);
+      expect(cumulativeDecay('scoring', aging.onset, aging)).toBe(0);
+    }
+  });
+  it('Alterskurven: Standardprofil verliert bis 57 über 20 Punkte, ein später/langsamer Dauerbrenner unter 8', () => {
+    expect(cumulativeDecay('scoring', 57, DEFAULT_AGING)).toBeGreaterThan(20);
+    expect(cumulativeDecay('scoring', 57, LATE)).toBeLessThan(8);
+    expect(cumulativeDecay('scoring', 45, EARLY)).toBeGreaterThan(cumulativeDecay('scoring', 45, DEFAULT_AGING) + 6);
+  });
+  it('ein 40-Jähriger (Standardprofil) verliert pro Jahr ~0,7 Scoring-Punkte ohne Training', () => {
+    const p = createPlayer({ age: 40, talent: 50, potential: 80, aging: DEFAULT_AGING, ratings: Object.fromEntries(ATTRS.map((a) => [a, 70])) });
     const { player } = simulateWeeks(p, plan(), 52, 1);
-    const loss = 70 - player.ratings.scoring;
-    expect(loss).toBeGreaterThan(1.5);
-    expect(loss).toBeLessThan(3.5);
+    expect(70 - player.ratings.scoring).toBeCloseTo(cumulativeDecay('scoring', 41, DEFAULT_AGING) - cumulativeDecay('scoring', 40, DEFAULT_AGING), 1);
     expect(player.age).toBeCloseTo(41, 6);
+  });
+  it('gleiche Werte, anderes Profil: früher Abbauer verliert mit 50 deutlich mehr als später', () => {
+    const mk = (aging) => createPlayer({ age: 50, talent: 50, potential: 90, aging, ratings: Object.fromEntries(ATTRS.map((a) => [a, 85])) });
+    const early = simulateWeeks(mk(EARLY), plan(), 52, 1).player.ratings.scoring;
+    const late = simulateWeeks(mk(LATE), plan(), 52, 1).player.ratings.scoring;
+    expect(late).toBeGreaterThan(early + 1);
+  });
+  it('Spielstände ohne Profil nutzen das Standardprofil', () => {
+    const p = createPlayer({ age: 45, talent: 50, potential: 80, aging: DEFAULT_AGING, ratings: Object.fromEntries(ATTRS.map((a) => [a, 70])) });
+    const legacy = { ...p };
+    delete legacy.aging;
+    expect(agingOf(legacy)).toEqual(DEFAULT_AGING);
+    expect(advanceWeek(legacy, plan(), createRng(1)).player.ratings).toEqual(advanceWeek(p, plan(), createRng(1)).player.ratings);
+  });
+  it('makeAging: Wertebereiche, Mittel ≈ 38, Talent verschiebt den Beginn um ~0,05 Jahre je Punkt, Streuung dominiert', () => {
+    const rng = createRng(1);
+    const draw = (talent, n = 6000) => Array.from({ length: n }, () => makeAging(rng, talent));
+    const mean = (a, k) => a.reduce((s, x) => s + x[k], 0) / a.length;
+    const mid = draw(50);
+    for (const a of mid) { expect(a.onset).toBeGreaterThanOrEqual(31); expect(a.onset).toBeLessThanOrEqual(54); expect(a.rate).toBeGreaterThanOrEqual(0.5); expect(a.rate).toBeLessThanOrEqual(1.8); }
+    expect(Math.abs(mean(mid, 'onset') - 38)).toBeLessThan(0.3);
+    const hi = mean(draw(95), 'onset');
+    const lo = mean(draw(5), 'onset');
+    expect(hi - lo).toBeGreaterThan(3.8);
+    expect(hi - lo).toBeLessThan(5.2);
+    const sd = Math.sqrt(mid.reduce((s, a) => s + (a.onset - mean(mid, 'onset')) ** 2, 0) / mid.length);
+    expect(sd).toBeGreaterThan(3); // individuelle Streuung ist größer als der Talenteffekt
+    const late = mid.filter((a) => a.onset >= 45).length / mid.length;
+    expect(late).toBeGreaterThan(0.005);
+    expect(late).toBeLessThan(0.05);
+  });
+  it('createPlayer zieht das Profil aus dem Seed (reproduzierbar), ändert aber die Startwerte nicht', () => {
+    expect(createPlayer({ seed: 7, talent: 60 }).aging).toEqual(createPlayer({ seed: 7, talent: 60 }).aging);
+    expect(createPlayer({ seed: 7, talent: 60 }).aging).not.toEqual(createPlayer({ seed: 8, talent: 60 }).aging);
+    expect(createPlayer({ seed: 7, talent: 60, aging: LATE }).ratings).toEqual(createPlayer({ seed: 7, talent: 60, aging: EARLY }).ratings);
   });
   it('Ruhe-Plan lässt einen jungen Spieler nicht verändern', () => {
     const p = young();
@@ -231,13 +287,13 @@ describe('Karrierebogen (Spielbarkeit)', () => {
     expect(focus.ratings.doubles).toBeLessThan(all.ratings.doubles);
   });
   it('Karrierekurve: Höhepunkt zwischen 25 und 35, danach Abbau', () => {
-    let p = createPlayer({ age: 18, talent: 75, potential: 92, level: 40, seed: 5 });
+    let p = createPlayer({ age: 18, talent: 75, potential: 92, level: 40, seed: 5, aging: DEFAULT_AGING });
     const rng = createRng(77);
     const byAge = {};
     for (let w = 0; w < 52 * 27; w++) { p = advanceWeek(p, defaultPlan(), rng).player; byAge[Math.round(p.age)] = overall(p.ratings); }
     const peakAge = Object.entries(byAge).sort((x, y) => y[1] - x[1])[0][0];
     expect(Number(peakAge)).toBeGreaterThanOrEqual(25);
-    expect(Number(peakAge)).toBeLessThanOrEqual(36);
+    expect(Number(peakAge)).toBeLessThanOrEqual(38);
     expect(byAge[44]).toBeLessThan(byAge[Number(peakAge)]);
   });
 });

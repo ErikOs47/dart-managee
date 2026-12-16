@@ -30,11 +30,28 @@ export const TRAINING = {
   headroom: 15,          // ab so vielen Punkten unter dem Potenzial bremst Wachstum nicht mehr
   injuryFatigue: 70,     // ab hier steigt das Verletzungsrisiko
   injuryMaxChance: 0.12, // pro Woche bei Erschöpfung 100
-  decayPhysicalFrom: 34, // Alter, ab dem körperliche Attribute abbauen
-  decayCleverFrom: 40,
-  decayPhysicalPerYear: 0.35,  // zusätzlich je Jahr über der Grenze
-  decayCleverPerYear: 0.25,
+  // Alterung (siehe makeAging): Abbau je Jahr = Tempo · (decayBase + decayGrowth · Jahre seit Beginn)
+  decayBase: 0.45,       // Punkte pro Jahr direkt nach Beginn des Abbaus
+  decayGrowth: 0.10,     // zusätzlich je Jahr seit Beginn: der Abbau beschleunigt sich langsam
+  cleverShift: 6,        // Mental/Checkout bauen erst so viele Jahre später ab …
+  cleverRate: 0.7,       // … und langsamer
 };
+
+/** Standard-Alterungsprofil (alte Spielstände ohne Profil): Abbau ab 38, normales Tempo. */
+export const DEFAULT_AGING = { onset: 38, rate: 1 };
+export const agingOf = (player) => player.aging ?? DEFAULT_AGING;
+
+/**
+ * Persönliches Alterungsprofil: `onset` = Alter, ab dem körperliche Attribute nachlassen, `rate` = Abbautempo.
+ * Beides ist individuell (Streuung dominiert); höheres Talent verschiebt den Beginn leicht nach hinten
+ * (+0,05 Jahre je Talentpunkt über 50: Talent 95 ≈ +2 Jahre). Das ist eine Annahme des Spiels, kein Messwert.
+ * Seltene Extreme (spät + langsam) ergeben Dauerbrenner, die jenseits der 50 noch Weltklasse spielen.
+ */
+export function makeAging(rng, talent = 50) {
+  const onset = clamp(38 + (talent - 50) * 0.05 + rng.gauss() * 3.5, 31, 54);
+  const rate = clamp(Math.exp(rng.gauss() * 0.3), 0.5, 1.8);
+  return { onset: Math.round(onset * 10) / 10, rate: Math.round(rate * 100) / 100 };
+}
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerpTable = (x, table) => {
@@ -116,7 +133,7 @@ export function validatePlan(plan) {
  * Neuer Spieler. `ratings` ist optional; ohne Angabe ergeben sich die Werte aus
  * `level` (0–100, mittlere Stärke) und dem Seed (kleine Abweichungen je Attribut).
  */
-export function createPlayer({ id = 'me', name = 'Du', age = 18, talent = 50, potential, level = 35, ratings, style, seed = 1, experience = 0 } = {}) {
+export function createPlayer({ id = 'me', name = 'Du', age = 18, talent = 50, potential, level = 35, ratings, style, seed = 1, experience = 0, aging } = {}) {
   const rng = createRng(seed);
   const pot = clamp(potential ?? Math.round(45 + talent * 0.5), 1, 100);
   const base = ratings ?? Object.fromEntries(ATTRS.map((a) => [a, clamp(level + rng.gauss() * 4, 5, Math.min(pot, 100))]));
@@ -124,20 +141,32 @@ export function createPlayer({ id = 'me', name = 'Du', age = 18, talent = 50, po
     id, name, age, talent, potential: pot,
     ratings: { ...base },
     experience,
+    aging: aging ?? makeAging(rng, talent), // nach den Werten gezogen: bestehende Zufallsfolgen bleiben gleich
     fatigue: 0,
     injuredWeeks: 0,
     style: style ?? { scoringTarget: 20, favDouble: 16, aggression: 0.7 },
   };
 }
 
-/** Abbau pro Woche für ein Attribut bei Alter `age` (≥ 0). */
-export function decayPerWeek(attr, age) {
-  const clever = CLEVER.includes(attr);
-  const from = clever ? TRAINING.decayCleverFrom : TRAINING.decayPhysicalFrom;
-  if (!clever && !PHYSICAL.includes(attr)) return 0;
-  if (age <= from) return 0;
-  const perYear = (clever ? TRAINING.decayCleverPerYear : TRAINING.decayPhysicalPerYear) * (age - from);
-  return perYear / 52;
+function decayParams(attr, aging) {
+  if (CLEVER.includes(attr)) return { from: aging.onset + TRAINING.cleverShift, k: aging.rate * TRAINING.cleverRate };
+  if (PHYSICAL.includes(attr)) return { from: aging.onset, k: aging.rate };
+  return null;
+}
+
+/** Abbau pro Woche für ein Attribut bei Alter `age`; 0 vor dem Beginn des Abbaus. */
+export function decayPerWeek(attr, age, aging = DEFAULT_AGING) {
+  const d = decayParams(attr, aging);
+  if (!d || age <= d.from) return 0;
+  return (d.k * (TRAINING.decayBase + TRAINING.decayGrowth * (age - d.from))) / 52;
+}
+
+/** Gesamter Abbau eines Attributs bis zum Alter `age` (Integral von decayPerWeek, Punkte). */
+export function cumulativeDecay(attr, age, aging = DEFAULT_AGING) {
+  const d = decayParams(attr, aging);
+  if (!d || age <= d.from) return 0;
+  const y = age - d.from;
+  return d.k * (TRAINING.decayBase * y + (TRAINING.decayGrowth * y * y) / 2);
 }
 
 /** Verletzungswahrscheinlichkeit der Woche aus der Erschöpfung am Ende der Woche. */
@@ -183,7 +212,7 @@ export function advanceWeek(player, plan, rng) {
   // Alterung (nach dem Training): trainieren kann den Abbau nur ausgleichen
   const decay = Object.fromEntries(ATTRS.map((a) => [a, 0]));
   for (const a of ATTRS) {
-    const d = decayPerWeek(a, player.age);
+    const d = decayPerWeek(a, player.age, agingOf(player));
     if (d > 0) { next.ratings[a] = Math.max(1, next.ratings[a] - d); decay[a] = d; }
   }
 
