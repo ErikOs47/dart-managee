@@ -9,7 +9,7 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 | **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
 | **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen, individuelle Eigenschaften) | **fertig, 195 Tests (mit Phase 3)** |
 | **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig** |
-| **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig, 233 Tests (Reise/Kosten gehören zu Phase 5)** |
+| **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig, 249 Tests (Reise/Kosten gehören zu Phase 5)** |
 | 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
 | 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
 | 7 | Feinschliff: Balancing, Onboarding, Mobil, Performance | offen |
@@ -105,7 +105,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Pool:** 480 fiktive Spieler aus 14 Länderpools (Silbennamen, einmalig). Start: Alter 16–66, Wert = Potenzial × `careerProgress(Alter)` (bis 34, danach flach) minus bisheriger Abbau nach Alterungsprofil; Auswahleffekt: wer mit 40+ noch spielt, hat meist ein günstiges Profil, ab 45 auch mehr Talent; Spitze Ø ~97, Tourkarten-Grenze (Platz 128) ~71, Median ~63. Normale Talente 10–90; Wunderkinder (Talent 95–100) im Nachwuchs mit 0,4 % je Spieler ≈ eines in 5 Jahren.
 - **Entwicklung:** alle Spieler laufen jede Woche durch dieselbe `advanceWeek`-Logik wie der Mensch (Standardplan), die Welt altert also nach denselben Regeln.
 - **Turniere:** seit Phase 4 nach Kalender (siehe Abschnitt 6); Phase 3 hatte ein einziges Wochenturnier „Pro Open“.
-- **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Tourkarte = Top 112 + Q-School-Karten (zusammen 128). 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
+- **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Tourkarte = Top 64 + Q-School-Karten (zusammen höchstens 128). 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
 - **Jahreswechsel (alle 52 Wochen):** Karriereende hängt am Rang, nicht nur am Alter (`retireChance`): Basis 0,8 % (Top 16), 2 %, 4 %, 16 %, 24 % (ab Platz 257) je Jahr (Tabellenwerte 0,4/1/2/8/12 % mal `RETIRE.scale` = 2), mal (0,3 + 0,12 · (Alter − 33)); unter 33 nie, spätestens mit 70. Wer vorne mithält, spielt weiter (Top-16-Spieler mit 55: ~2 % je Jahr), wer abgehängt ist, hört bald auf. Nachwuchs mit 16–18 füllt auf 480 auf, Nummer 1 des Jahres und Meldungen (Karriereenden der Top 50, Wunderkinder, neue Nummer 1) in `history`/`news`.
 - **Schnelles Modell (`quicksim.js`):** Leg-Gewinnchance aus der Stärkedifferenz (logit, Koeffizienten per Regression gegen die volle Simulation, `scripts/fit-quicksim.js`, R² 0,92), Anwurfvorteil wächst mit dem Niveau, Tagesform wie in der Engine, Matchablauf identisch. Die Regression unterschätzte den Vorteil des Stärkeren systematisch (Messfehler verwässert); Korrektur ×1,2. Test gegen die volle Simulation: Siegchance max. ~5 Prozentpunkte, Matchlänge max. ~4,5 % Abweichung. **Nicht mitkalibriert:** Konstanz (kein messbarer Leg-Effekt) und Checkout-Wissen.
 - **Spielstand:** Welt in `localStorage` (~340 KB), läuft mit jeder Trainingswoche mit. Der Mensch ist seit Phase 4 Weltspieler (`id 'me'`). Welt-Version 2 (ältere Spielstände werden verworfen); mit laufender Turnierwoche kommen bis ~50 KB Sitzung dazu. Rekordlisten und Rivalitäten folgen in Phase 6, hier gibt es nur die Jahres-Nummer-1.
@@ -136,7 +136,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 | Liga der Besten (Woche 31) | 8 | Rang 1–8 | Liga (first to 6 Legs), Play-offs der Top 4: Halbfinale first to 10, Finale first to 11 |
 | Premier Open (5 × im Jahr) | 32 | Rang 1–32 | K.-o. |
 | Pro Open (fast wöchentlich) | 128 | Tourkarte (oder Rang ≤ 150) | K.-o., 7 Runden |
-| Q-School (Woche 2) | 128 | ohne Tourkarte (gelost) | 4 Runden, die 8 Viertelfinalisten erhalten eine Karte für 104 Wochen |
+| Q-School (Woche 2 und 28) | 128 | ohne Tourkarte (gelost) | 3 Runden, die 16 Übriggebliebenen erhalten eine Karte für 104 Wochen (bis zu 64 aktiv) |
 | Challenge Cup (gerade Wochen) | 64 | ohne Karte, Rang ≤ 220 | K.-o. |
 | Amateur Open (wöchentlich) | 64 | ohne Karte | K.-o., Sieger 2 000 € |
 
@@ -145,8 +145,19 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Der Mensch in der Welt:** Weltspieler `me` (`human: true`), von der Welt nicht entwickelt oder pensioniert; die Karriere ist die Quelle der Werte (`syncHuman`). Er startet nur in Turnieren, für die er sich angemeldet hat (`enterEvent`, eine Anmeldung je Woche) und für die er nach Rang/Tourkarte berechtigt und gesund ist (`humanCalendar` liefert den Grund bei Ablehnung).
 - **Ablauf einer Woche:** Training der Karriere → `stepWorld`: KI entwickelt sich, alle Turniere laufen; hat der Mensch ein Spiel, hält die Woche an (`world.session` speichert das laufende Turnier, übersteht Neuladen). `resolveHumanMatch` setzt mit seinem Ergebnis (selbst gespielt im Matchbildschirm oder „Simulieren“) fort, bis zum nächsten Spiel oder Wochenende. Jedes Turnierspiel kostet Frische und gibt Erfahrung wie ein Match.
 - **Oberfläche:** Reiter Kalender (zehn Wochen voraus, Anmelden/Abmelden mit Begründung, letzte Ergebnisse), Panel „Turnierspiel wartet“ im Training, eigene Zeile in der Weltrangliste hervorgehoben.
-- **Bewusst nicht in Phase 4:** Reisezeit und -kosten, Startgelder, Sponsoren (Phase 5). Das schnelle Modell kennt Druck, Verschleiß und Konstanz nicht.
-- **Nicht kalibriert:** Preisgelder und Feldgrößen sind Modellwerte, nicht an reale Turniere angelehnt (außer der WM-Grundstruktur). Q-School-Karten, WM-Qualifikation und die Zahl der Kartenplätze sind vereinfacht.
+- **Bewusst nicht in Phase 4:** Reisezeit und -kosten, Startgelder, Sponsoren (Phase 5). Das schnelle Modell kennt Druck, Verschleiß und Frische seit der Nachkalibrierung (siehe unten), Konstanz wirkt nur über die Tagesform.
+- **Nicht kalibriert:** Preisgelder und Feldgrößen sind Modellwerte, nicht an reale Turniere angelehnt (außer der WM-Grundstruktur; eine Suche fand zu Players-Championship- und WM-Preisgeld keine belastbare Quelle). Die Kartenlogik ist angelehnt an die PDC: 128 Karten, Top 64 der Order of Merit bleiben, der Rest über die Q-School (2024: 31 Karten aus beiden Q-Schools, 2025: 21 nach [Wikipedia](https://en.wikipedia.org/wiki/2025_PDC_Pro_Tour)); das Modell vergibt mit 2 × 16 mehr.
+- **Aufstiegsweg des Menschen (Autopilot: Training nach empfohlenem Plan, jede Woche das höchste erlaubte Turnier, alle Spiele per „Simulieren“; Läufe über 10 Jahre in je einer Welt):**
+
+| Typ | Verlauf |
+|---|---|
+| Wunderkind (4 Läufe) | Tourkarte im 1. Jahr, nach 4 Jahren Rang 2–37 (Ø 86–91) |
+| Talent 79 | Karte nach 4 Jahren (Alter 22), Rang ~54 mit 28 (Ø 78) |
+| Talent 56 | Karte nach 7 Jahren, Rang ~122 mit 28 (Ø 63) |
+| Talent 40–57 (6 Läufe) | Ø 54–63 nach 10 Jahren, Rang 183–230, **keine Karte**, 0 Titel |
+
+  Der Weg ist durch die Spielstärke begrenzt (Karte ab etwa Ø 62–70, je nach Feld), nicht durch die Turnierstruktur. Normale Talente (Talent 40–90 gleichverteilt) wachsen etwa 3 % unter der Kurve von `careerProgress` (zu Ø 36–46 mit 18, 59–72 mit 26, 63–76 mit 30), die Welt selbst entwickelt sich aber nach derselben Logik, der Mensch ist also nicht benachteiligt. Folge: Die schwächere Hälfte der „normalen“ Talente bleibt Semiprofi.
+- **Schnelles Modell, persönliche Abweichungen:** Druckfaktor, Verschleiß und Frische vor dem Match wirken als Fähigkeitspunkte je Leg (nur die Abweichung vom Durchschnitt, der Normalfall steckt schon in den Koeffizienten). Test gegen die volle Simulation (extreme Paare Druck 0,7 gegen 1,4, Verschleiß 0,8 gegen 1,3, Ausdauer 40): Siegquote weicht um höchstens ~3 Prozentpunkte ab, Tests lassen 6 zu. Der Druck in einem Leg ist vereinfacht (Spielstandslage + Grundwert 0,1 für „Finish in Reichweite“, `PRESS_SCALE` 0,5 per Messung).
 
 ## 7. Ökonomie und Ausrüstung (Phase 5)
 

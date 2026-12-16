@@ -272,7 +272,7 @@ export class TrainingView {
             <h3>Weltrangliste</h3>
             <table class="stats ranking"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Preisgeld 24 Mon.</th></tr></thead><tbody>${rows}</tbody></table>
             <div class="actions"><button data-act="rows-40" ${this.rows === 40 ? 'disabled' : ''}>Top 40</button><button data-act="rows-128" ${this.rows === 128 ? 'disabled' : ''}>Tourkarten (128)</button><button data-act="rows-9999" ${this.rows > 128 ? 'disabled' : ''}>Alle</button></div>
-            <p class="muted small">Graue Zeilen haben keine Tourkarte (${RANK_CARDS} Plätze über das Preisgeld, bis zu 16 weitere über die Q-School).</p>
+            <p class="muted small">Graue Zeilen haben keine Tourkarte (${RANK_CARDS} Plätze über das Preisgeld, bis zu 64 weitere über die Q-School).</p>
           </section>
           <section class="panel"><h3>Nachrichten</h3><ul class="log">${news || '<li class="muted">Noch nichts passiert.</li>'}</ul></section>
           <section class="panel"><h3>Nummer 1 der Jahre</h3><ul class="log">${hist || '<li class="muted">Erste Jahreswertung nach 52 Wochen.</li>'}</ul></section>
@@ -305,7 +305,7 @@ export class TrainingView {
       }).join('');
       return `<tr><td class="nowrap">${c.week === w.week ? '<b>diese Woche</b>' : `Woche ${c.week}`}<br><span class="muted small">Jahr ${Math.floor(c.week / 52) + 1}, KW ${c.yearWeek + 1}</span></td><td><ul class="log">${items}</ul></td></tr>`;
     }).join('');
-    const results = [...w.results].reverse().filter((r) => r.human || r.tier >= 2).slice(0, 14).map((r) => `<li><span class="muted">W${r.week}</span> <b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ` (${r.survivors} Qualifizierte)`}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
+    const results = [...w.results].reverse().filter((r) => r.human || r.tier >= 2).slice(0, 14).map((r) => `<li><span class="muted">W${r.week}</span> <b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ` (${r.survivors} ${r.id === 'qschool' ? 'Tourkarten' : 'Qualifizierte'})`}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
@@ -317,7 +317,7 @@ export class TrainingView {
             <h3>Dein Stand</h3>
             ${this.standing(table)}
             ${p.injuredWeeks > 0 ? `<p class="bad small">Verletzt (noch ${p.injuredWeeks} Wochen): du kannst nicht starten, Anmeldungen verfallen.</p>` : ''}
-            <p class="muted small">Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst oder simulierst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 jedes Jahres).</p>
+            <p class="muted small">Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst oder simulierst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 und 28 jedes Jahres).</p>
           </section>
           <section class="panel wide"><h3>Nächste Wochen</h3>
             <table class="stats cal"><tbody>${rows}</tbody></table>

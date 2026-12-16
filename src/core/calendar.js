@@ -7,8 +7,8 @@
 import { createRng } from './rng.js';
 
 export const YEAR = 52;
-export const RANK_CARDS = 112;    // Tourkarten über die Geldrangliste (Rang 1–112) …
-export const CARD_WEEKS = 104;    // … dazu Q-School-Karten, zwei Jahre gültig (bis zu 16 aktiv): zusammen 128
+export const RANK_CARDS = 64;     // Tourkarten über die Geldrangliste (Rang 1–64, wie die Top 64 der PDC-Order-of-Merit) …
+export const CARD_WEEKS = 104;    // … dazu Q-School-Karten, zwei Jahre gültig (2 × 16 je Jahr, bis zu 64 aktiv): zusammen höchstens 128
 export const yearWeek = (week) => ((week % YEAR) + YEAR) % YEAR;
 
 const PRO_FROM_END = [30000, 16000, 10000, 6000, 3500, 2000, 1000, 500];
@@ -32,8 +32,8 @@ export const EVENTS = {
     entry: 'Rang 33 bis ca. 160 (nur ohne WM-Platz); die 32 Sieger der zweiten Runde fahren zur WM', prizes: { exit: [0, 1000], survivor: 2000 } },
   pro: { id: 'pro', name: 'Pro Open', short: 'Pro Open', tier: 2, kind: 'ko', size: 128, pick: 'pro', legs: [9, 8, 7, 6, 6, 5, 5],
     entry: 'Tourkarte (oder Rang bis 150)', prizes: { fromEnd: PRO_FROM_END } },
-  qschool: { id: 'qschool', name: 'Q-School', short: 'Q-School', tier: 1, kind: 'ko', size: 128, pick: 'draw', legs: [6, 6, 6, 5, 5], stopAfter: 4,
-    entry: 'ohne Tourkarte; die acht Viertelfinalisten erhalten eine Tourkarte für zwei Jahre', prizes: { exit: [0, 0, 500, 1000], survivor: 2000 } },
+  qschool: { id: 'qschool', name: 'Q-School', short: 'Q-School', tier: 1, kind: 'ko', size: 128, pick: 'draw', legs: [6, 6, 6, 5, 5], stopAfter: 3,
+    entry: 'ohne Tourkarte; die 16 Spieler der Runde der letzten 16 erhalten eine Tourkarte für zwei Jahre', prizes: { exit: [0, 500, 1000], survivor: 2000 } },
   challenge: { id: 'challenge', name: 'Challenge Cup', short: 'Challenge', tier: 1, kind: 'ko', size: 64, pick: 'top', legs: [6, 6, 5, 5, 4, 4],
     entry: 'ohne Tourkarte, Rang bis 220', prizes: { fromEnd: [6000, 3000, 1500, 800, 400, 200] } },
   amateur: { id: 'amateur', name: 'Amateur Open', short: 'Amateur', tier: 0, kind: 'ko', size: 64, pick: 'draw', legs: [5, 5, 4, 4, 3, 3],
@@ -52,7 +52,7 @@ export function weekEvents(week) {
     on.add('amateur');
     if (w % 2 === 0) on.add('challenge');
     if (w !== 49) on.add('pro');
-    if (w === 1) on.add('qschool');
+    if (w === 1 || w === 27) on.add('qschool');
     if (w === 49) on.add('quali');
     if (w === 20) on.add('grandslam');
     if (w === 30) on.add('league');

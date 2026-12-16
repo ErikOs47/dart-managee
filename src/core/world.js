@@ -144,7 +144,7 @@ function settle(world, week, players, done, { quiet = false } = {}) {
     const winner = t.result.winner;
     const row = { week, id: t.evId, name: t.name, tier: t.tier, winnerId: winner, winner: winner ? nameOf.get(winner) : null, finalist: t.result.finalist ? nameOf.get(t.result.finalist) : null, count: t.entrants.length };
     if (t.entrants.includes(HUMAN_ID)) row.human = { text: t.exits[HUMAN_ID]?.text ?? 'dabei', prize: t.result.prizes[HUMAN_ID] ?? 0 };
-    if (t.evId === 'quali') row.survivors = t.result.survivors.length;
+    if (t.result.survivors) row.survivors = t.result.survivors.length;
     results.push(row);
     if (winner && (t.tier >= 3 || winner === HUMAN_ID)) news.push({ week: week + 1, text: winner === HUMAN_ID ? `Du gewinnst ${t.name}!` : `${nameOf.get(winner)} gewinnt ${t.name}.` });
   }

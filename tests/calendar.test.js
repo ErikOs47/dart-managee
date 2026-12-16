@@ -161,12 +161,14 @@ describe('Welt mit Kalender', () => {
     expect(seen.league).toHaveLength(1);
     expect(seen.matchplay).toHaveLength(1);
   });
-  it('Q-School vergibt 8 Karten, zwei Jahre gültig; Karten wirken auf die Rangliste', () => {
-    expect(Object.keys(w.cards).length).toBeGreaterThanOrEqual(8);
+  it('Q-School (2 × pro Jahr) vergibt je 16 Karten, zwei Jahre gültig; Karten wirken auf die Rangliste', () => {
+    expect(seen.qschool).toHaveLength(2);
+    for (const e of seen.qschool) expect(e.survivors).toBe(16);
+    expect(Object.keys(w.cards).length).toBeGreaterThanOrEqual(16);
     for (const until of Object.values(w.cards)) expect(until).toBeLessThanOrEqual(52 + CARD_WEEKS);
     const t = rankTable(w.players, w.ledger, w.week, w.cards);
     expect(t.filter((r) => r.tourCard).length).toBeGreaterThanOrEqual(RANK_CARDS);
-    expect(t.filter((r) => r.tourCard).length).toBeLessThanOrEqual(RANK_CARDS + 16);
+    expect(t.filter((r) => r.tourCard).length).toBeLessThanOrEqual(RANK_CARDS + 64);
   });
   it('WM-Sieger ist ein starker Spieler (Top 30 nach Stärke)', () => {
     const win = w.players.find((p) => p.id === seen.worlds[0].winnerId);
