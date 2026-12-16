@@ -18,12 +18,14 @@ const PRO_FROM_END = [30000, 16000, 10000, 6000, 3500, 2000, 1000, 500];
  * 'worlds' (alle Berechtigten). legs/sets: nach Abstand zum Finale (0 = Finale). Preisgeld siehe tournament.js.
  */
 export const EVENTS = {
-  worlds: { id: 'worlds', name: 'Weltmeisterschaft', short: 'WM', tier: 5, kind: 'ko', size: 64, pick: 'worlds', legs: [3], sets: [7, 6, 5, 4, 3],
+  worlds: { id: 'worlds', name: 'Weltmeisterschaft', short: 'WM', tier: 5, kind: 'ko', size: 64, pick: 'worlds', legs: [3], sets: [7, 6, 5, 4, 4, 3],
     entry: 'Rang 1–32 oder über die WM-Qualifikation', prizes: { fromEnd: [500000, 200000, 100000, 60000, 35000, 20000, 12000] } },
-  grandslam: { id: 'grandslam', name: 'Grand Slam', short: 'GS', tier: 4, kind: 'groups', size: 32, pick: 'top', groupLegs: 5, legs: [10, 9, 8, 7, 6],
+  grandslam: { id: 'grandslam', name: 'Grand Slam', short: 'GS', tier: 4, kind: 'groups', size: 32, pick: 'top', groupLegs: 5, legs: [16, 16, 13, 10],
     entry: 'Rang 1–32', prizes: { group: 5000, fromEnd: [100000, 50000, 30000, 20000, 12000] } },
-  league: { id: 'league', name: 'Liga der Besten', short: 'Liga', tier: 4, kind: 'league', size: 8, pick: 'top', leagueLegs: 6,
+  league: { id: 'league', name: 'Liga der Besten', short: 'Liga', tier: 4, kind: 'league', size: 8, pick: 'top', leagueLegs: 6, playoff: true, legs: [11, 10],
     entry: 'Rang 1–8', prizes: { places: [50000, 30000, 20000, 15000, 10000, 8000, 5000, 5000] } },
+  matchplay: { id: 'matchplay', name: 'Matchplay-Meisterschaft', short: 'Matchplay', tier: 4, kind: 'ko', size: 32, pick: 'top', legs: [18, 17, 16, 11, 10],
+    entry: 'Rang 1–32', prizes: { fromEnd: [150000, 75000, 45000, 30000, 18000, 10000] } },
   premier: { id: 'premier', name: 'Premier Open', short: 'Premier', tier: 3, kind: 'ko', size: 32, pick: 'top', legs: [10, 9, 8, 7, 6],
     entry: 'Rang 1–32', prizes: { fromEnd: [60000, 30000, 18000, 10000, 6000, 3000] } },
   quali: { id: 'quali', name: 'WM-Qualifikation', short: 'WM-Quali', tier: 2, kind: 'ko', size: 128, pick: 'top', legs: [6], stopAfter: 2,
@@ -38,7 +40,7 @@ export const EVENTS = {
     entry: 'ohne Tourkarte', prizes: { fromEnd: [2000, 1000, 500, 250, 120, 60] } },
 };
 
-export const PRIORITY = ['worlds', 'grandslam', 'league', 'premier', 'quali', 'pro', 'qschool', 'challenge', 'amateur'];
+export const PRIORITY = ['worlds', 'grandslam', 'matchplay', 'league', 'premier', 'quali', 'pro', 'qschool', 'challenge', 'amateur'];
 export const TIER_NAMES = ['Amateur', 'Nachwuchs', 'Profi', 'Premier', 'Major', 'Weltmeisterschaft'];
 
 /** IDs der Turniere einer Woche, in Besetzungsreihenfolge. */
@@ -54,6 +56,7 @@ export function weekEvents(week) {
     if (w === 49) on.add('quali');
     if (w === 20) on.add('grandslam');
     if (w === 30) on.add('league');
+    if (w === 26) on.add('matchplay');
     if ([8, 16, 24, 36, 44].includes(w)) on.add('premier');
   }
   return PRIORITY.filter((id) => on.has(id));
@@ -68,6 +71,7 @@ export function eligibility(ev, { rank, card, qualified }, human = true) {
     // KI-Spieler rücken bei Ausfällen bis zu einigen Rängen nach, der Mensch braucht den Rang im Eintrag
     case 'grandslam': return rank <= (human ? 32 : 48) ? yes : no('nur Rang 1–32');
     case 'league': return rank <= (human ? 8 : 12) ? yes : no('nur Rang 1–8');
+    case 'matchplay':
     case 'premier': return rank <= (human ? 32 : 48) ? yes : no('nur Rang 1–32');
     case 'quali': return rank > 32 && !qualified && (card || rank <= 300) ? yes : no(qualified ? 'schon für die WM qualifiziert' : rank <= 32 ? 'als Top 32 direkt für die WM gesetzt' : 'Rang 300 oder besser nötig');
     case 'pro': return card || rank <= 150 ? yes : no('Tourkarte oder Rang 150 nötig');
@@ -134,4 +138,22 @@ export function assignFields({ week, seed, table, players, humanEntry = null, qu
 /** Stufe nach Weltranglistenplatz (für Anzeigen). */
 export function stageOf(rank) {
   return rank <= 16 ? 'Weltspitze' : rank <= 128 ? 'Profi' : rank <= 220 ? 'Semiprofi' : 'Amateur';
+}
+
+const toWin = (n) => `first to ${n}`;
+/** Kurzbeschreibung des Spielmodus einer Turniervorlage, z. B. für die Oberfläche. */
+export function describeFormat(ev) {
+  const rounds = (n) => Math.max(1, Math.round(Math.log2(n)));
+  const range = (arr, count, unit) => {
+    const at = (d) => arr[Math.min(d, arr.length - 1)];
+    const first = at(count - 1);
+    const last = at(0);
+    return first === last ? `${toWin(last)} ${unit}` : `${toWin(first)} ${unit} in Runde 1, ${toWin(last)} im Finale`;
+  };
+  const sets = ev.sets && ev.sets.some((x) => x > 1);
+  const ko = (n) => (sets ? `Sätze: ${range(ev.sets, rounds(n), 'Sätze')}, je Satz ${toWin(ev.legs[0])} Legs` : `Legs: ${range(ev.legs, rounds(n), 'Legs')}`);
+  if (ev.kind === 'groups') return `Gruppen à 4 (${toWin(ev.groupLegs)} Legs), die ersten zwei weiter; K.-o.: ${range(ev.legs, rounds(ev.size / 2), 'Legs')}`;
+  if (ev.kind === 'league') return `Jeder gegen jeden (${toWin(ev.leagueLegs)} Legs)${ev.playoff ? `, Play-offs der Top 4: Halbfinale ${toWin(ev.legs[1])}, Finale ${toWin(ev.legs[0])} Legs` : ''}`;
+  const stop = ev.stopAfter ? `, nur ${ev.stopAfter} Runden` : '';
+  return `K.-o.; ${ko(ev.size)}${stop}`;
 }

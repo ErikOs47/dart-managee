@@ -201,3 +201,26 @@ describe('Liga', () => {
     expect(t.exits[table[7].id].text).toBe('Platz 8');
   });
 });
+
+describe('Liga mit Play-offs (Premier-League-Stil)', () => {
+  it('7 Spieltage, dann Halbfinale 1–4 / 2–3 und Finale mit eigenen Legs; Plätze 1–4 aus den Play-offs', () => {
+    const ps = pool(8);
+    const t = createTournament({ id: 'l', name: 'Liga', kind: 'league', entrants: ids(ps), seed: 2, leagueLegs: 6, legs: [11, 10], playoff: true, prizes: { places: [100, 60, 40, 30, 20, 10, 5, 0] } });
+    runTournament(t, lookup(ps));
+    expect(t.done).toBe(true);
+    expect(t.rounds.map((r) => r.name).slice(7)).toEqual(['Halbfinale', 'Finale']);
+    expect(t.rounds[6].fmt.legsToWinSet).toBe(6);
+    expect(t.rounds[7].fmt.legsToWinSet).toBe(10);
+    expect(t.rounds[8].fmt.legsToWinSet).toBe(11);
+    const table = standings(t);
+    const semi = t.rounds[7].matches;
+    expect([semi[0].a, semi[0].b]).toEqual([table[0].id, table[3].id]);
+    expect([semi[1].a, semi[1].b]).toEqual([table[1].id, table[2].id]);
+    const fin = t.rounds[8].matches[0];
+    expect(t.result.winner).toBe(fin.winner);
+    expect(t.result.prizes[t.result.winner]).toBe(100);
+    expect(t.result.prizes[t.result.finalist]).toBe(60);
+    expect(Object.values(t.result.prizes).sort((a, b) => b - a)).toEqual([100, 60, 40, 30, 20, 10, 5]);
+    expect(t.exits[t.result.winner].text).toBe('Sieger');
+  });
+});

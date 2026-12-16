@@ -40,10 +40,10 @@ export function roundRobin(n) {
  * legs/sets: Legs je Satz bzw. Sätze zum Sieg, indiziert nach Abstand zum Finale (0 = Finale, letzte Zahl gilt für frühere Runden).
  * groupLegs / leagueLegs: Legs zum Sieg in Gruppen- bzw. Ligaspielen.
  */
-export function createTournament({ id, name, tier = 1, kind = 'ko', entrants, seed = 1, legs = [5], sets = [1], groupLegs = 4, leagueLegs = 6, prizes = {}, stopAfter = null, week = 0 }) {
+export function createTournament({ id, name, tier = 1, kind = 'ko', entrants, seed = 1, legs = [5], sets = [1], groupLegs = 4, leagueLegs = 6, playoff = false, prizes = {}, stopAfter = null, week = 0 }) {
   const n = entrants.length;
   if (n < 2) throw new Error('Turnier braucht mindestens 2 Teilnehmer');
-  const t = { id, name, tier, kind, seed, week, entrants: [...entrants], legs, sets, groupLegs, leagueLegs, prizes, stopAfter, rounds: [], alive: [], groups: null, stage: 'ko', koRounds: 0, done: false, result: null, exits: {} };
+  const t = { id, name, tier, kind, seed, week, entrants: [...entrants], legs, sets, groupLegs, leagueLegs, playoff, prizes, stopAfter, rounds: [], alive: [], groups: null, stage: 'ko', koRounds: 0, done: false, result: null, exits: {} };
   if (kind === 'ko') {
     const b = nextPow2(n);
     t.koRounds = log2(b);
@@ -216,7 +216,13 @@ function closeRound(t) {
   }
   const days = t.rounds.length;
   if (days < roundRobin(t.entrants.length).length) return openLeagueDay(t, days);
-  return finish(t);
+  if (!t.playoff) return finish(t);
+  // Play-offs wie in der Premier League: Platz 1 gegen 4, 2 gegen 3, dann das Finale (Legs nach t.legs)
+  const [a, b, c, d] = standings(t).map((r) => r.id);
+  t.alive = [a, d, b, c];
+  t.koRounds = 2;
+  t.stage = 'ko';
+  return openKo(t);
 }
 
 function finish(t) {
@@ -228,8 +234,16 @@ function finish(t) {
   let survivors = null;
   if (t.kind === 'league') {
     const table = standings(t);
-    table.forEach((r, i) => { give(r.id, pr.places?.[i] ?? pr.places?.at(-1) ?? 0); t.exits[r.id] = { text: `Platz ${i + 1}` }; });
-    winner = table[0].id; finalist = table[1].id;
+    let order = table.map((r) => r.id);
+    if (t.playoff) { // Platz 1/2 aus dem Finale, 3/4 die Halbfinalverlierer nach Ligaplatz, danach die Tabelle
+      const final = current(t).matches[0];
+      const w = final.winner;
+      const f = final.a === w ? final.b : final.a;
+      const semis = order.filter((id) => t.exits[id]?.ko === 0);
+      order = [w, f, ...semis, ...order.filter((id) => id !== w && id !== f && !semis.includes(id))];
+    }
+    order.forEach((id, i) => { give(id, pr.places?.[i] ?? pr.places?.at(-1) ?? 0); t.exits[id] = { text: t.playoff && i === 0 ? 'Sieger' : t.playoff && i === 1 ? 'Finale' : t.playoff && i < 4 ? `Halbfinale (Platz ${i + 1})` : `Platz ${i + 1}` }; });
+    winner = order[0]; finalist = order[1];
   } else {
     const final = current(t);
     const complete = t.alive.length === 1;

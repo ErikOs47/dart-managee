@@ -129,10 +129,11 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 
 | Turnier | Feld | Teilnahme | Format / Besonderheit |
 |---|---|---|---|
-| Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen, Siegprämie 500 000 € |
+| Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen: first to 3 (Runde 1–2), 4 (Runde 3–4), 5, 6, im Finale 7; Satz = first to 3 Legs; Siegprämie 500 000 € |
 | WM-Qualifikation (Woche 50) | 128 | Rang 33 bis ~160 | 2 Runden, die 32 Sieger fahren zur WM |
-| Grand Slam (Woche 21) | 32 | Rang 1–32 | 8 Gruppen + K.-o. |
-| Liga der Besten (Woche 31) | 8 | Rang 1–8 | Liga an einem Termin |
+| Grand Slam (Woche 21) | 32 | Rang 1–32 | 8 Gruppen à 4 (first to 5 Legs), dann K.-o. first to 10 / 13 / 16 / 16 Legs |
+| Matchplay-Meisterschaft (Woche 27) | 32 | Rang 1–32 | K.-o. nur Legs: first to 10, 11, 16, 17, 18 |
+| Liga der Besten (Woche 31) | 8 | Rang 1–8 | Liga (first to 6 Legs), Play-offs der Top 4: Halbfinale first to 10, Finale first to 11 |
 | Premier Open (5 × im Jahr) | 32 | Rang 1–32 | K.-o. |
 | Pro Open (fast wöchentlich) | 128 | Tourkarte (oder Rang ≤ 150) | K.-o., 7 Runden |
 | Q-School (Woche 2) | 128 | ohne Tourkarte (gelost) | 4 Runden, die 8 Viertelfinalisten erhalten eine Karte für 104 Wochen |
@@ -140,6 +141,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 | Amateur Open (wöchentlich) | 64 | ohne Karte | K.-o., Sieger 2 000 € |
 
   Stufen ergeben sich aus dem Rang (Amateur → Nachwuchs → Profi → Premier/Major → WM). Bei Ausfällen rücken KI-Spieler in Rang-Turnieren nach; der Mensch braucht den Rang im Eintrag.
+- **Reales Vorbild (Quellen):** WM-Sätze nach [Sky Sports](https://www.skysports.com/darts/news/12288/13474781/world-darts-championship-2026-dates-format-how-to-watch-and-favourites-who-can-challenge-luke-littler) (ESPN nennt für Runde 3/4 teils andere Werte); Premier League (Liga best of 11, Play-off-Halbfinale best of 19, Finale best of 21) nach [ESPN](https://africa.espn.com/darts/story/_/id/47538578/premier-league-darts-2026-explained-schedule-results-table-how-watch-prize-money-format-venues-dates-more); Grand Slam (Gruppen first to 5, zweite Runde first to 10) nach [AOL](https://www.aol.com/sports/grand-slam-darts-prize-money-163358197.html); Matchplay (10/11/16/17/18 Legs) nach der Ausgabe 2024 laut Wikipedia/ESPN, Jahre weichen ab. **Geschätzt, nicht belegt:** Legs der Grand-Slam-Runden ab Viertelfinale, Pro Open, Premier Open, Challenge Cup, Amateur Open, Q-School. **Nicht abgebildet:** Double-in (World Grand Prix), Verlängerung im Entscheidungssatz (zwei Legs Vorsprung bei der WM), Sudden Death.
 - **Der Mensch in der Welt:** Weltspieler `me` (`human: true`), von der Welt nicht entwickelt oder pensioniert; die Karriere ist die Quelle der Werte (`syncHuman`). Er startet nur in Turnieren, für die er sich angemeldet hat (`enterEvent`, eine Anmeldung je Woche) und für die er nach Rang/Tourkarte berechtigt und gesund ist (`humanCalendar` liefert den Grund bei Ablehnung).
 - **Ablauf einer Woche:** Training der Karriere → `stepWorld`: KI entwickelt sich, alle Turniere laufen; hat der Mensch ein Spiel, hält die Woche an (`world.session` speichert das laufende Turnier, übersteht Neuladen). `resolveHumanMatch` setzt mit seinem Ergebnis (selbst gespielt im Matchbildschirm oder „Simulieren“) fort, bis zum nächsten Spiel oder Wochenende. Jedes Turnierspiel kostet Frische und gibt Erfahrung wie ein Match.
 - **Oberfläche:** Reiter Kalender (zehn Wochen voraus, Anmelden/Abmelden mit Begründung, letzte Ergebnisse), Panel „Turnierspiel wartet“ im Training, eigene Zeile in der Weltrangliste hervorgehoben.

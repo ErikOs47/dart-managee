@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createCareer } from '../src/core/player.js';
 import { createWorld, stepWorld, resolveHumanMatch, addHuman, syncHuman, enterEvent, humanCalendar, humanOf, pendingOf, HUMAN_ID } from '../src/core/world.js';
+import { createTournament } from '../src/core/tournament.js';
 import { rankTable } from '../src/core/ranking.js';
-import { weekEvents, assignFields, eligibility, EVENTS, yearWeek, YEAR, RANK_CARDS, CARD_WEEKS } from '../src/core/calendar.js';
+import { weekEvents, assignFields, eligibility, describeFormat, EVENTS, yearWeek, YEAR, RANK_CARDS, CARD_WEEKS } from '../src/core/calendar.js';
 
 const W = createWorld({ seed: 4 });
 const career = createCareer({ seed: 3, archetype: 'normal' });
@@ -45,6 +46,34 @@ describe('Kalender', () => {
     expect(eligibility(EVENTS.worlds, { rank: 40, card: true, qualified: true }).ok).toBe(true);
     expect(eligibility(EVENTS.premier, { rank: 33, card: true }).ok).toBe(false);
     expect(eligibility(EVENTS.premier, { rank: 33, card: true }, false).ok).toBe(true); // KI rückt bei Ausfällen nach
+  });
+});
+
+describe('Spielmodi nach realem Vorbild', () => {
+  it('WM: Sätze (first to 3, je 4 ab Runde 3, Finale first to 7), je Satz first to 3 Legs; Quelle Sky Sports', () => {
+    const fmt = (ev, size) => { const t = createTournament({ id: 'x', name: 'x', entrants: Array.from({ length: size }, (_, i) => `p${i}`), legs: ev.legs, sets: ev.sets }); return t.rounds[0].fmt; };
+    expect(fmt(EVENTS.worlds, 64)).toEqual({ setsToWin: 3, legsToWinSet: 3 });
+    const t = createTournament({ id: 'w', name: 'WM', entrants: Array.from({ length: 128 }, (_, i) => `p${i}`), legs: EVENTS.worlds.legs, sets: EVENTS.worlds.sets });
+    expect(t.rounds[0].fmt.setsToWin).toBe(3);
+  });
+  it('Legs-Turniere steigen zum Finale, Sätze nie weniger als in der Runde davor', () => {
+    for (const ev of Object.values(EVENTS)) {
+      if (ev.kind === 'league') continue;
+      const arr = ev.sets ?? ev.legs;
+      for (let i = 1; i < arr.length; i++) expect(arr[i]).toBeLessThanOrEqual(arr[i - 1]);
+    }
+  });
+  it('Matchplay: erste Runde first to 10, Finale first to 18; Liga: Play-offs first to 10 / 11', () => {
+    expect(EVENTS.matchplay.legs[0]).toBe(18);
+    expect(EVENTS.matchplay.legs.at(-1)).toBe(10);
+    expect(EVENTS.league.legs).toEqual([11, 10]);
+    expect(EVENTS.league.playoff).toBe(true);
+    expect(EVENTS.grandslam.groupLegs).toBe(5);
+  });
+  it('describeFormat nennt Modus und Längen', () => {
+    expect(describeFormat(EVENTS.worlds)).toMatch(/Sätze.*first to 7.*first to 3 Legs/);
+    expect(describeFormat(EVENTS.grandslam)).toMatch(/Gruppen/);
+    expect(describeFormat(EVENTS.league)).toMatch(/Play-offs/);
   });
 });
 
@@ -130,6 +159,7 @@ describe('Welt mit Kalender', () => {
     expect(seen.premier).toHaveLength(5);
     expect(seen.grandslam).toHaveLength(1);
     expect(seen.league).toHaveLength(1);
+    expect(seen.matchplay).toHaveLength(1);
   });
   it('Q-School vergibt 8 Karten, zwei Jahre gültig; Karten wirken auf die Rangliste', () => {
     expect(Object.keys(w.cards).length).toBeGreaterThanOrEqual(8);
