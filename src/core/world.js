@@ -1,26 +1,26 @@
 // Dynamische Welt (Phase 3): Spielerpool, wöchentliche Turniere, Rangliste, Jahreswechsel
 // mit Karriereenden und Nachwuchs. Reine Logik, deterministisch aus Seed + Woche, Zustand = JSON.
 //
-// Jede Woche läuft ein „Pro Open“ (128 Spieler, K.-o.): die 64 Bestplatzierten sind gesetzt/qualifiziert,
-// 64 weitere Plätze werden unter allen übrigen gesund gemeldeten Spielern ausgelost. Die Spiele laufen
-// über das schnelle Modell (quicksim.js). Das Preisgeld speist die 24-Monats-Rangliste. Phase 4 ersetzt
-// diese Wochenturniere durch Kalender, Formate und Qualifikation.
+// Phase 4: Jede Woche laufen mehrere Turniere nach Kalender (calendar.js: Amateur Open bis Weltmeisterschaft,
+// Formate in tournament.js). Das Preisgeld aller Turniere speist die 24-Monats-Rangliste, die Tourkarte
+// (Top 112 + Q-School-Karten) entscheidet über die Teilnahme. Der Mensch ist ein Weltspieler (`human: true`,
+// ID 'me'), wird aber nicht von der Welt entwickelt (das macht die Karriere) und startet nur, wo er sich anmeldet.
+// Hat der Mensch ein Spiel, hält `stepWorld` an: `world.session` speichert das laufende Turnier,
+// `resolveHumanMatch` setzt mit seinem Ergebnis fort. Die Woche läuft erst danach weiter.
 import { createRng } from './rng.js';
 import { ATTRS, createPlayer, learningAge, advanceWeek, adaptivePlan, overall, weekRng, makeAging, makeTraits, capOf, cumulativeDecay } from './player.js';
-import { quickMatch } from './quicksim.js';
+import { createTournament, runTournament, reportMatch, simulatePending, pendingMatch, seedOrder } from './tournament.js';
+import { weekEvents, assignFields, eligibility, EVENTS, CARD_WEEKS, yearWeek, YEAR } from './calendar.js';
 import { COUNTRIES, makeName, pickCountry } from './names.js';
 import { rankTable, RANKING_WEEKS } from './ranking.js';
 
-export const WORLD_VERSION = 1;
-export const FIELD = 128;
-export const SEEDED = 16;
-export const PRIZES = [500, 1000, 2000, 3500, 6000, 10000, 16000, 30000]; // Ausscheiden in Runde 1–7, Sieger
-export const ROUND_LEGS = [5, 5, 6, 6, 7, 8, 9];                       // Legs zum Sieg je Runde
-export const ROUND_NAMES = ['Letzte 128', 'Letzte 64', 'Letzte 32', 'Letzte 16', 'Viertelfinale', 'Halbfinale', 'Finale'];
-export const PRIZE_TOTAL = 64 * 500 + 32 * 1000 + 16 * 2000 + 8 * 3500 + 4 * 6000 + 2 * 10000 + 16000 + 30000;
+export const WORLD_VERSION = 2;
+export const HUMAN_ID = 'me';
+export { seedOrder };
 export const WORLD_PRODIGY_CHANCE = 0.004; // pro Nachwuchsspieler (Wunderkinder sind echte Ausnahmen)
 export const MAX_AGE = 70; // harte Obergrenze; reale Spieler hören meist früher auf, wenn sie nicht mehr mithalten
 const NEWS_KEEP = 80;
+const RESULTS_KEEP = 60;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const lerpTable = (x, t) => {
@@ -77,73 +77,85 @@ function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55, s
 }
 
 
-/** Neue Welt mit `size` Spielern; 104 Wochen Vorgeschichte füllen die Rangliste. */
+const hashSeed = (seed, week, k) => (seed ^ Math.imul(week + 4096, 0x9e3779b1) ^ Math.imul(k + 1, 0x85ebca6b)) >>> 0;
+
+/** Neue Welt mit `size` KI-Spielern; 104 Wochen Vorgeschichte (Kalender ohne Entwicklung) füllen die Rangliste. */
 export function createWorld({ seed = 1, size = 480 } = {}) {
   const rng = createRng(seed);
-  const world = { v: WORLD_VERSION, seed, size, week: 0, nextId: 1, players: [], retired: [], ledger: [], news: [], history: [] };
+  let world = { v: WORLD_VERSION, seed, size, week: 0, nextId: 1, players: [], retired: [], ledger: [], news: [], history: [], results: [], cards: {}, qualified: [], entries: {}, session: null };
   const names = new Set();
   for (let i = 0; i < size; i++) world.players.push(makeWorldPlayer(world, rng, names, { age: sampleAge(rng), survivor: true }));
-  // Vorgeschichte: Turniere ohne Entwicklung, Wochen −104 … −1
   for (let w = -RANKING_WEEKS; w < 0; w++) {
-    const { entry } = playEvent(world.players, world.ledger, w, weekRng(seed ^ 0x9e3779b9, w));
-    world.ledger.push(entry);
+    const run = runEvents(world, w, world.players);
+    world = settle(world, w, world.players, run.done, { quiet: true }).world;
   }
   return world;
 }
 
-/** Standardplätze einer Turnierrunde-Auslosung: Reihenfolge der Setzplätze im Baum (1 gegen n usw.). */
-export function seedOrder(n) {
-  let order = [1];
-  while (order.length < n) { const size = order.length * 2; order = order.flatMap((s) => [s, size + 1 - s]); }
-  return order;
+/** Fügt den Menschen als Weltspieler hinzu (ohne Preisgeld, ohne Tourkarte). country: Ländercode. */
+export function addHuman(world, player, country = 'DE') {
+  const me = { ...player, id: HUMAN_ID, human: true, country };
+  return { ...world, players: [...world.players.filter((p) => !p.human), me] };
 }
 
-/**
- * Ein Pro Open. Rückgabe: { entry: { week, prizes }, result: { winner, finalist, rounds, field } }.
- * `week` bestimmt die Rangliste (Fenster), `players` darf verletzte Spieler enthalten (sie starten nicht).
- */
-export function playEvent(players, ledger, week, rng) {
-  const ranked = rankTable(players, ledger, week);
+/** Übernimmt Werte des Karrierespielers (Fähigkeiten, Form, Verletzung …) in den Weltspieler. */
+export function syncHuman(world, player) {
+  const old = world.players.find((p) => p.human);
+  if (!old) return addHuman(world, player);
+  return { ...world, players: world.players.map((p) => (p.human ? { ...player, id: HUMAN_ID, human: true, country: old.country } : p)) };
+}
+
+export const humanOf = (world) => world.players.find((p) => p.human) ?? null;
+
+/** Besetzt und spielt die Turniere der Woche; hält beim ersten offenen Spiel des Menschen an. */
+function runEvents(world, week, players) {
+  const table = rankTable(players, world.ledger, week, world.cards);
+  const fields = assignFields({ week, seed: world.seed, table, players, humanEntry: world.entries?.[week] ?? null, qualified: new Set(world.qualified) });
   const byId = new Map(players.map((p) => [p.id, p]));
-  const healthy = ranked.filter((r) => byId.get(r.id).injuredWeeks === 0);
-  const sureStarters = healthy.slice(0, FIELD / 2);
-  const pool = healthy.slice(FIELD / 2);
-  // Auslosung der übrigen Plätze (Fisher-Yates, deterministisch)
-  for (let i = pool.length - 1; i > 0; i--) { const j = rng.int(i + 1); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-  const field = [...sureStarters, ...pool.slice(0, FIELD - sureStarters.length)].map((r) => r.id);
-  // Setzung: die ersten SEEDED nach Rangliste, der Rest wird gelost
-  const rest = field.slice(SEEDED);
-  for (let i = rest.length - 1; i > 0; i--) { const j = rng.int(i + 1); [rest[i], rest[j]] = [rest[j], rest[i]]; }
-  const bySeed = [...field.slice(0, SEEDED), ...rest];
-  let alive = seedOrder(bySeed.length).map((s) => bySeed[s - 1]);
-  const prizes = {};
-  const rounds = [];
-  for (let r = 0; alive.length > 1; r++) {
-    const next = [];
-    const matches = [];
-    for (let i = 0; i < alive.length; i += 2) {
-      const a = byId.get(alive[i]);
-      const b = byId.get(alive[i + 1]);
-      const m = quickMatch([a, b], { setsToWin: 1, legsToWinSet: ROUND_LEGS[r] }, rng, { firstThrower: rng.int(2) });
-      const [win, lose] = m.winner === 0 ? [a, b] : [b, a];
-      prizes[lose.id] = PRIZES[r];
-      next.push(win.id);
-      matches.push({ a: a.id, b: b.id, winner: win.id, legs: m.legsTotal });
-    }
-    rounds.push({ name: ROUND_NAMES[r], matches });
-    alive = next;
-  }
-  prizes[alive[0]] = PRIZES.at(-1);
-  const final = rounds.at(-1).matches[0];
-  const finalist = final.a === alive[0] ? final.b : final.a;
-  return { entry: { week, prizes }, result: { winner: alive[0], finalist, rounds, field } };
+  const get = (id) => byId.get(id);
+  const done = [];
+  let current = null;
+  fields.forEach(({ ev, entrants }, k) => {
+    const t = createTournament({ id: `${week}:${ev.id}`, name: ev.name, tier: ev.tier, kind: ev.kind, entrants, seed: hashSeed(world.seed, week, k), legs: ev.legs, sets: ev.sets, groupLegs: ev.groupLegs, leagueLegs: ev.leagueLegs, prizes: ev.prizes, stopAfter: ev.stopAfter ?? null, week });
+    t.evId = ev.id;
+    if (entrants.includes(HUMAN_ID)) current = t; // höchstens eines: der Mensch tritt nur einmal pro Woche an
+    else { runTournament(t, get); done.push(t); }
+  });
+  let pending = null;
+  if (current) { pending = runTournament(current, get, HUMAN_ID); if (!pending) { done.push(current); current = null; } }
+  return { done, current, pending };
 }
 
-/**
- * Wahrscheinlichkeit, dass ein Spieler zum Jahreswechsel aufhört. Entscheidend ist, ob er noch mithält
+/** Wochenabschluss: Preisgeld, Karten, WM-Plätze, Ergebnisse, Nachrichten. */
+function settle(world, week, players, done, { quiet = false } = {}) {
+  const prizes = {};
+  const results = [];
+  const news = [];
+  const cards = { ...world.cards };
+  let qualified = world.qualified;
+  const nameOf = new Map(players.map((p) => [p.id, p.name]));
+  for (const t of done) {
+    for (const [id, amount] of Object.entries(t.result.prizes)) prizes[id] = (prizes[id] ?? 0) + amount;
+    if (t.evId === 'quali') qualified = t.result.survivors;
+    if (t.evId === 'worlds') qualified = [];
+    if (t.evId === 'qschool') for (const id of t.result.survivors) cards[id] = week + CARD_WEEKS;
+    if (quiet) continue;
+    const winner = t.result.winner;
+    const row = { week, id: t.evId, name: t.name, tier: t.tier, winnerId: winner, winner: winner ? nameOf.get(winner) : null, finalist: t.result.finalist ? nameOf.get(t.result.finalist) : null, count: t.entrants.length };
+    if (t.entrants.includes(HUMAN_ID)) row.human = { text: t.exits[HUMAN_ID]?.text ?? 'dabei', prize: t.result.prizes[HUMAN_ID] ?? 0 };
+    if (t.evId === 'quali') row.survivors = t.result.survivors.length;
+    results.push(row);
+    if (winner && (t.tier >= 3 || winner === HUMAN_ID)) news.push({ week: week + 1, text: winner === HUMAN_ID ? `Du gewinnst ${t.name}!` : `${nameOf.get(winner)} gewinnt ${t.name}.` });
+  }
+  for (const [id, until] of Object.entries(cards)) if (until <= week) delete cards[id];
+  const entries = Object.fromEntries(Object.entries(world.entries ?? {}).filter(([w]) => Number(w) > week));
+  const ledger = [...world.ledger, { week, prizes }].filter((e) => e.week > week - RANKING_WEEKS);
+  return { world: { ...world, players, ledger, cards, qualified, entries, session: null, week: week + 1, results: quiet ? world.results : [...world.results, ...results].slice(-RESULTS_KEEP) }, results, news };
+}
+
+/** Wahrscheinlichkeit, dass ein Spieler zum Jahreswechsel aufhört. Entscheidend ist, ob er noch mithält
  * (Rang), nicht allein das Alter: wer oben bleibt, spielt weiter (auch jenseits der 50); wer abgehängt ist
- * und älter wird, hört bald auf. Das Alter verschärft jeweils (×0,3 mit 33 → ×1,7 mit 45 → ×2,9 mit 55).
- */
+ * und älter wird, hört bald auf. Das Alter verschärft jeweils (×0,3 mit 33 → ×1,7 mit 45 → ×2,9 mit 55). */
 export function retireChance(age, rank) {
   if (age >= MAX_AGE) return 1;
   if (age < 33) return 0;
@@ -151,14 +163,15 @@ export function retireChance(age, rank) {
   return clamp(level * (0.3 + 0.12 * (age - 33)), 0, 0.6);
 }
 
-/** Jahreswechsel: Karriereenden und Nachwuchs. Gibt { players, retired, news } zurück. */
+/** Jahreswechsel: Karriereenden und Nachwuchs (der Mensch bleibt). Gibt { world, retired, news } zurück. */
 function rollOver(world, week, rng) {
-  const table = rankTable(world.players, world.ledger, week);
+  const table = rankTable(world.players, world.ledger, week, world.cards);
   const rankOf = new Map(table.map((r) => [r.id, r.rank]));
   const news = [];
   const stay = [];
   const retired = [];
   for (const p of world.players) {
+    if (p.human) { stay.push(p); continue; }
     const age = Math.floor(p.age);
     const rank = rankOf.get(p.id);
     if (rng.next() < retireChance(age, rank)) {
@@ -169,46 +182,110 @@ function rollOver(world, week, rng) {
   const next = { ...world, players: stay };
   const names = new Set([...stay.map((p) => p.name), ...world.retired.map((r) => r.name)]);
   const mean = 52;
-  while (next.players.length < world.size) {
+  while (next.players.filter((p) => !p.human).length < world.size) {
     const kind = rng.next() < WORLD_PRODIGY_CHANCE ? 'prodigy' : 'normal';
     const age = kind === 'prodigy' ? 16 + rng.int(2) : 16 + rng.int(3);
     const p = makeWorldPlayer(next, rng, names, { age, kind, mean });
     next.players.push(p);
-    if (kind === 'prodigy') news.push({ week, text: `Wunderkind ${p.name} (${age}) betritt die Tour: ein Jahrhunderttalent.` });
+    if (kind === 'prodigy') news.push({ week, text: `Wunderkind ${p.name} (${age}) betritt die Tour: ein Jahrhundertalent.` });
   }
   return { world: next, retired, news };
 }
 
-/**
- * Eine Woche weiter: Entwicklung aller Spieler (Standardplan), ein Pro Open, bei Jahreswechsel Karriereenden/Nachwuchs.
- * Pure Funktion: gibt { world, event, news } zurück, der Eingabezustand bleibt unverändert.
- */
-export function stepWorld(world) {
-  const week = world.week;
-  const devRng = weekRng(world.seed, week);
-  const players = world.players.map((p) => advanceWeek(p, adaptivePlan(p), devRng).player);
-  const { entry, result } = playEvent(players, world.ledger, week, weekRng(world.seed ^ 0x9e3779b9, week));
-  const ledger = [...world.ledger, entry].filter((e) => e.week > week - RANKING_WEEKS);
-  let next = { ...world, players, ledger, week: week + 1 };
-  const news = [];
-  const winner = players.find((p) => p.id === result.winner);
-  const prev = rankTable(world.players, world.ledger, week)[0];
-  const now = rankTable(players, ledger, week + 1)[0];
-  if (prev.id !== now.id) {
-    const np = players.find((p) => p.id === now.id);
-    news.push({ week: week + 1, text: `${np.name} ist neue Nummer 1 der Weltrangliste.` });
-  }
+/** Schließt die Woche ab (Rang-1-Wechsel, Jahreswechsel) und liefert das Schrittergebnis. */
+function closeWeek(world, week, players, done) {
+  const { world: settled, results, news: evNews } = settle(world, week, players, done);
+  let next = settled;
+  const news = [...evNews];
+  const prev = rankTable(world.players, world.ledger, week, world.cards)[0];
+  const now = rankTable(players, next.ledger, week + 1, next.cards)[0];
+  if (prev.id !== now.id) news.push({ week: week + 1, text: now.id === HUMAN_ID ? 'Du bist die neue Nummer 1 der Weltrangliste!' : `${players.find((p) => p.id === now.id).name} ist neue Nummer 1 der Weltrangliste.` });
   const history = [...world.history];
-  if ((week + 1) % 52 === 0) {
-    const top = rankTable(players, ledger, week + 1)[0];
+  if ((week + 1) % YEAR === 0) {
+    const top = rankTable(players, next.ledger, week + 1, next.cards)[0];
     const topP = players.find((p) => p.id === top.id);
-    history.push({ year: (week + 1) / 52, number1: { id: top.id, name: topP.name, money: top.money }, champion: winner.name });
-    const ro = rollOver({ ...next, players }, week + 1, weekRng(world.seed + 7, week));
+    const wm = results.find((r) => r.id === 'worlds');
+    history.push({ year: (week + 1) / YEAR, number1: { id: top.id, name: topP.name, money: top.money }, champion: wm?.winner ?? null });
+    const ro = rollOver(next, week + 1, weekRng(world.seed + 7, week));
     next = ro.world;
     next.retired = [...world.retired, ...ro.retired].slice(-300);
     news.push(...ro.news);
   }
   next.history = history;
   next.news = [...world.news, ...news].slice(-NEWS_KEEP);
-  return { world: next, event: { week: week + 1, winner: winner.name, winnerId: result.winner, finalistId: result.finalist, rounds: result.rounds }, news };
+  return { world: next, events: results, news, pending: null };
+}
+
+/**
+ * Eine Woche weiter: KI-Entwicklung (Standardplan), alle Turniere des Kalenders, bei Jahreswechsel Karriereenden/Nachwuchs.
+ * Pure Funktion: gibt { world, events, news, pending } zurück. Ist `pending` gesetzt, wartet ein Spiel des Menschen
+ * (Woche noch nicht beendet): `resolveHumanMatch` fortsetzen. Der Eingabezustand bleibt unverändert.
+ */
+export function stepWorld(world) {
+  if (world.session) return { world, events: [], news: [], pending: pendingOf(world) };
+  const week = world.week;
+  const devRng = weekRng(world.seed, week);
+  const players = world.players.map((p) => (p.human ? p : advanceWeek(p, adaptivePlan(p), devRng).player));
+  const run = runEvents(world, week, players);
+  if (run.pending) return { world: { ...world, players, session: { week, done: run.done, current: run.current } }, events: [], news: [], pending: pendingOf({ players, session: { current: run.current } }) };
+  return closeWeek(world, week, players, run.done);
+}
+
+/** Das offene Spiel des Menschen: { a, b, opponent: Spieler, fmt: { setsToWin, legsToWinSet }, round, tournament, event } oder null. */
+export function pendingOf(world) {
+  const cur = world.session?.current;
+  if (!cur) return null;
+  const pm = pendingMatch(cur, HUMAN_ID);
+  if (!pm) return null;
+  const oppId = pm.a === HUMAN_ID ? pm.b : pm.a;
+  return { ...pm, opponent: world.players.find((p) => p.id === oppId), humanFirst: pm.a === HUMAN_ID, event: cur.evId };
+}
+
+/**
+ * Setzt die wartende Woche mit dem Ergebnis des Menschen fort. result: { winner: 'me' | Gegner-ID, legs: [meine, gegner], sets?: [meine, gegner] }
+ * oder 'simulate' (schnelles Modell). Rückgabe wie stepWorld (pending, wenn in derselben Woche noch ein Spiel ansteht).
+ */
+export function resolveHumanMatch(world, result) {
+  if (!world.session?.current) throw new Error('Kein offenes Spiel');
+  const { week, done } = world.session;
+  const cur = structuredClone(world.session.current);
+  const byId = new Map(world.players.map((p) => [p.id, p]));
+  const get = (id) => byId.get(id);
+  const pm = pendingMatch(cur, HUMAN_ID);
+  if (result === 'simulate') simulatePending(cur, get, HUMAN_ID);
+  else {
+    // Ergebnisse sind aus Sicht des Menschen; im Turnier stehen sie in der Reihenfolge a, b
+    const flip = pm.a !== HUMAN_ID;
+    const arr = (v) => (v && flip ? [v[1], v[0]] : v);
+    reportMatch(cur, pm.index, { winner: result.winner, legs: arr(result.legs), sets: arr(result.sets) });
+  }
+  const pending = runTournament(cur, get, HUMAN_ID);
+  if (pending) return { world: { ...world, session: { week, done, current: cur } }, events: [], news: [], pending: pendingOf({ players: world.players, session: { current: cur } }) };
+  return closeWeek(world, week, world.players, [...structuredClone(done), cur]);
+}
+
+/** Anmeldung des Menschen für ein Turnier einer (künftigen) Woche; null meldet ab. Eine Anmeldung pro Woche. */
+export function enterEvent(world, week, evId) {
+  const entries = { ...world.entries };
+  if (evId === null) delete entries[week]; else entries[week] = evId;
+  return { ...world, entries };
+}
+
+/** Kalender der nächsten Wochen aus Sicht des Menschen: [{ week, events: [{ id, ev, ok, reason, entered }] }]. */
+export function humanCalendar(world, weeks = 10) {
+  const me = humanOf(world);
+  const table = rankTable(world.players, world.ledger, world.week, world.cards);
+  const row = me ? table.find((r) => r.id === me.id) : null;
+  const q = new Set(world.qualified);
+  const out = [];
+  for (let k = 0; k < weeks; k++) {
+    const week = world.week + k;
+    const events = weekEvents(week).map((id) => {
+      const ev = EVENTS[id];
+      const e = row ? eligibility(ev, { rank: row.rank, card: row.tourCard, qualified: q.has(me.id) }) : { ok: false, reason: '' };
+      return { id, ev, ok: e.ok, reason: e.reason, entered: world.entries?.[week] === id };
+    });
+    out.push({ week, yearWeek: yearWeek(week), events });
+  }
+  return out;
 }

@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createRng } from '../src/core/rng.js';
 import { ATTRS, overall, createCareer, playWeek, capOf, learningAge } from '../src/core/player.js';
-import { createWorld, stepWorld, playEvent, seedOrder, careerProgress, retireChance, PRIZE_TOTAL, PRIZES, FIELD, SEEDED, MAX_AGE } from '../src/core/world.js';
+import { createWorld, stepWorld, careerProgress, retireChance, MAX_AGE } from '../src/core/world.js';
+import { RANK_CARDS } from '../src/core/calendar.js';
 import { rankTable, moneyTable, strengthRank, RANKING_WEEKS, TOUR_CARDS } from '../src/core/ranking.js';
 import { COUNTRIES, makeName } from '../src/core/names.js';
 
@@ -71,60 +72,12 @@ describe('Generierung', () => {
   });
 });
 
-describe('Turnier (Pro Open)', () => {
-  const rng = createRng(9);
-  const { entry, result } = playEvent(W.players, W.ledger, 0, rng);
-  it('128 verschiedene Teilnehmer, 7 Runden, 127 Spiele', () => {
-    expect(new Set(result.field).size).toBe(FIELD);
-    expect(result.rounds).toHaveLength(7);
-    expect(result.rounds.map((r) => r.matches.length)).toEqual([64, 32, 16, 8, 4, 2, 1]);
-  });
-  it('Preisgeld: Summe konstant, ein Sieger, jeder Teilnehmer bekommt etwas', () => {
-    expect(Object.values(entry.prizes).reduce((a, b) => a + b, 0)).toBe(PRIZE_TOTAL);
-    expect(Object.keys(entry.prizes)).toHaveLength(FIELD);
-    expect(Object.values(entry.prizes).filter((x) => x === PRIZES.at(-1))).toHaveLength(1);
-    expect(entry.prizes[result.winner]).toBe(PRIZES.at(-1));
-    expect(entry.prizes[result.finalist]).toBe(PRIZES.at(-2));
-  });
-  it('Ergebnisse folgen dem Baum: Sieger jedes Spiels spielt in der nächsten Runde', () => {
-    for (let r = 0; r < 6; r++) {
-      const next = new Set(result.rounds[r + 1].matches.flatMap((m) => [m.a, m.b]));
-      for (const m of result.rounds[r].matches) expect(next.has(m.winner)).toBe(true);
-      expect(next.size).toBe(result.rounds[r].matches.length);
-    }
-  });
-  it('Setzung: Setzplätze 1–16 treffen frühestens im Achtelfinale aufeinander', () => {
-    const order = seedOrder(128);
-    expect(order.slice(0, 2)).toEqual([1, 128]);
-    const pos = new Map(order.map((s, i) => [s, i]));
-    const section = (s) => Math.floor(pos.get(s) / 8); // 8er-Abschnitte = Spieler der ersten 3 Runden
-    const sections = new Set(Array.from({ length: SEEDED }, (_, i) => section(i + 1)));
-    expect(sections.size).toBe(SEEDED);
-    expect(Math.floor(pos.get(1) / 64)).not.toBe(Math.floor(pos.get(2) / 64)); // 1 und 2 in verschiedenen Hälften
-    expect(Math.floor(pos.get(3) / 32)).not.toBe(Math.floor(pos.get(1) / 32));
-  });
-  it('Verletzte starten nicht', () => {
-    const hurt = W.players.map((p, i) => (i < 40 ? { ...p, injuredWeeks: 3 } : p));
-    const hurtIds = new Set(hurt.slice(0, 40).map((p) => p.id));
-    const r = playEvent(hurt, W.ledger, 0, createRng(2)).result;
-    for (const id of r.field) expect(hurtIds.has(id)).toBe(false);
-  });
-  it('Stärkere gewinnen öfter: Top-64 stellen im Schnitt die meisten Sieger (60 Wochen)', () => {
-    let top = 0;
-    let n = 0;
-    const table = rankTable(W.players, W.ledger, 0);
-    const topIds = new Set(table.slice(0, 64).map((r) => r.id));
-    for (let i = 0; i < 40; i++) { const r = playEvent(W.players, W.ledger, 0, createRng(100 + i)).result; n++; if (topIds.has(r.winner)) top++; }
-    expect(top / n).toBeGreaterThan(0.6);
-  });
-});
-
 describe('Rangliste', () => {
   it('sortiert nach Preisgeld im 24-Monats-Fenster; Gleichstand nach Stärke', () => {
     const t = rankTable(W.players, W.ledger, 0);
     for (let i = 1; i < t.length; i++) expect(t[i - 1].money).toBeGreaterThanOrEqual(t[i].money);
     expect(t.map((r) => r.rank)).toEqual(t.map((_, i) => i + 1));
-    expect(t.filter((r) => r.tourCard)).toHaveLength(TOUR_CARDS);
+    expect(t.filter((r) => r.tourCard)).toHaveLength(RANK_CARDS);
   });
   it('Fenster: Preisgeld älter als 104 Wochen verfällt', () => {
     const ledger = [{ week: 1, prizes: { a: 100 } }, { week: 50, prizes: { a: 10 } }];
@@ -200,7 +153,7 @@ describe('Langzeit: 10 Jahre Welt', () => {
       const ov = w.players.map((p) => overall(p.ratings)).sort((a, b) => b - a);
       topByYear.push(ov.slice(0, 20).reduce((a, b) => a + b, 0) / 20);
       const byId = new Map(w.players.map((p) => [p.id, p]));
-      const old = rankTable(w.players, w.ledger, w.week).slice(0, TOUR_CARDS).filter((r) => byId.get(r.id).age >= 50).length;
+      const old = rankTable(w.players, w.ledger, w.week, w.cards).slice(0, 128).filter((r) => byId.get(r.id).age >= 50).length;
       maxOldTour = Math.max(maxOldTour, old);
     }
   }, 60000);
