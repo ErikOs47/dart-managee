@@ -9,8 +9,8 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 | **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
 | **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen, individuelle Eigenschaften) | **fertig, 195 Tests (mit Phase 3)** |
 | **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig** |
-| **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig, 249 Tests (Reise/Kosten gehören zu Phase 5)** |
-| 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
+| **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig** |
+| **5** | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | **fertig, 271 Tests (ohne Exhibitions)** |
 | 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
 | 7 | Feinschliff: Balancing, Onboarding, Mobil, Performance | offen |
 
@@ -145,7 +145,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Der Mensch in der Welt:** Weltspieler `me` (`human: true`), von der Welt nicht entwickelt oder pensioniert; die Karriere ist die Quelle der Werte (`syncHuman`). Er startet nur in Turnieren, für die er sich angemeldet hat (`enterEvent`, eine Anmeldung je Woche) und für die er nach Rang/Tourkarte berechtigt und gesund ist (`humanCalendar` liefert den Grund bei Ablehnung).
 - **Ablauf einer Woche:** Training der Karriere → `stepWorld`: KI entwickelt sich, alle Turniere laufen; hat der Mensch ein Spiel, hält die Woche an (`world.session` speichert das laufende Turnier, übersteht Neuladen). `resolveHumanMatch` setzt mit seinem Ergebnis (selbst gespielt im Matchbildschirm oder „Simulieren“) fort, bis zum nächsten Spiel oder Wochenende. Jedes Turnierspiel kostet Frische und gibt Erfahrung wie ein Match.
 - **Oberfläche:** Reiter Kalender (zehn Wochen voraus, Anmelden/Abmelden mit Begründung, letzte Ergebnisse), Panel „Turnierspiel wartet“ im Training, eigene Zeile in der Weltrangliste hervorgehoben.
-- **Bewusst nicht in Phase 4:** Reisezeit und -kosten, Startgelder, Sponsoren (Phase 5). Das schnelle Modell kennt Druck, Verschleiß und Frische seit der Nachkalibrierung (siehe unten), Konstanz wirkt nur über die Tagesform.
+- **Bewusst nicht in Phase 4:** Reisezeit und -kosten, Startgelder, Sponsoren (kamen in Phase 5). Das schnelle Modell kennt Druck, Verschleiß und Frische seit der Nachkalibrierung (siehe unten), Konstanz wirkt nur über die Tagesform.
 - **Nicht kalibriert:** Preisgelder und Feldgrößen sind Modellwerte, nicht an reale Turniere angelehnt (außer der WM-Grundstruktur; eine Suche fand zu Players-Championship- und WM-Preisgeld keine belastbare Quelle). Die Kartenlogik ist angelehnt an die PDC: 128 Karten, Top 64 der Order of Merit bleiben, der Rest über die Q-School (2024: 31 Karten aus beiden Q-Schools, 2025: 21 nach [Wikipedia](https://en.wikipedia.org/wiki/2025_PDC_Pro_Tour)); das Modell vergibt mit 2 × 16 mehr.
 - **Aufstiegsweg des Menschen (Autopilot: Training nach empfohlenem Plan, jede Woche das höchste erlaubte Turnier, alle Spiele per „Simulieren“; Läufe über 10 Jahre in je einer Welt):**
 
@@ -159,12 +159,15 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
   Der Weg ist durch die Spielstärke begrenzt (Karte ab etwa Ø 62–70, je nach Feld), nicht durch die Turnierstruktur. Normale Talente (Talent 40–90 gleichverteilt) wachsen etwa 3 % unter der Kurve von `careerProgress` (zu Ø 36–46 mit 18, 59–72 mit 26, 63–76 mit 30), die Welt selbst entwickelt sich aber nach derselben Logik, der Mensch ist also nicht benachteiligt. Folge: Die schwächere Hälfte der „normalen“ Talente bleibt Semiprofi.
 - **Schnelles Modell, persönliche Abweichungen:** Druckfaktor, Verschleiß und Frische vor dem Match wirken als Fähigkeitspunkte je Leg (nur die Abweichung vom Durchschnitt, der Normalfall steckt schon in den Koeffizienten). Test gegen die volle Simulation (extreme Paare Druck 0,7 gegen 1,4, Verschleiß 0,8 gegen 1,3, Ausdauer 40): Siegquote weicht um höchstens ~3 Prozentpunkte ab, Tests lassen 6 zu. Der Druck in einem Leg ist vereinfacht (Spielstandslage + Grundwert 0,1 für „Finish in Reichweite“, `PRESS_SCALE` 0,5 per Messung).
 
-## 7. Ökonomie und Ausrüstung (Phase 5)
+## 7. Ökonomie und Ausrüstung (Phase 5, umgesetzt: `economy.js`, `gear.js`)
 
-- **Einnahmen:** Preisgeld je Runde, Sponsoren (Bedingungen wie Ranglistenplatz/Turniererfolg, Laufzeit, Bonus), Exhibitions.
-- **Ausgaben:** Reise, Startgelder, Trainer, Physio, Ausrüstung. Pleite = Karrierehindernis (keine Teilnahme an teuren Turnieren), kein Game-Over.
-- **Reputation:** steigt mit Erfolgen und Siegen gegen Bekannte; schaltet Sponsoren, Einladungen und Turniere frei.
-- **Ausrüstung:** Barrel (Gewicht/Griff), Flight (Form/Größe), Shaft (Länge), Spitzen. Jeder Teil wirkt klein und nachvollziehbar auf das Wurfmodell (z. B. Zielpunkt-Bias, Streuung bei langen Flights, Verschleiß); die richtige Kombination hängt vom Spieler ab. Bewusst **keine** Kaufentscheidung, die allein ein Attribut ersetzt.
+- **Einnahmen:** Preisgeld je Runde, Sponsoren (Angebot alle 8 Wochen, 6 Wochen gültig; Wochenzahlung (20 + 0,05·Ruf²) ±20 %, Titelbonus, Laufzeit 26/52/104 Wochen, Kündigung bei Ranglistenplatz schlechter als Grenze), Nebenjob (130 €/Woche, macht die letzten 2 Trainingstage zu Ruhe).
+- **Ausgaben:** Lebenshaltung 120 €/Woche, Startgeld und Reise je Turnierstufe (`EVENT_COSTS`), Trainer (Gewinn je Einheit 1,08/1,16) und Physio (Verletzungsrisiko 0,85/0,7, Erholung 1,05/1,1). Startkapital 2000 €.
+- **Pleite = Hindernis, kein Game-Over:** bei negativer Kasse ruhen Trainer/Physio, bezahlte Turniere sind gesperrt. Rutscht man ohne Nebenjob ins Minus, geht die Figur automatisch wieder arbeiten (`forcedJob`), sonst gäbe es keinen Weg zurück.
+- **Reputation:** Grundwert aus dem Ranglistenplatz plus abklingender Schub durch Titel; schaltet bessere Sponsorangebote frei.
+- **Ausrüstung:** Barrel (Gewicht 18–28 g), Flight (Standard/Slim/Kite/Pear), Shaft (kurz/mittel/lang), je 3 Stufen. Das ideale Gewicht, die beste Flightform und der Shaft sind pro Karriere (Seed) verborgen; der Spieler spürt nur Worte („mäßig“, …), `gearOffsets` wirken klein auf Scoring/Doppel/Konstanz. Kein Teil ersetzt ein Attribut.
+- **Messung (Autopilot, 10 Jahre, immer das höchste leistbare Turnier, Sponsoren angenommen):** Kasse am Ende Jahr 1 zwischen 150 und 1900 €, Talent 40: 58 k, Talent 56: 112 k, Talent 79: 384 k nach 10 Jahren. Ohne Nebenjob kurzzeitig 5 Pleitewochen, danach Zwangsjob. Der Frühspiel-Druck stimmt; spätere Kassenstände sind hoch, weil das Preisgeld der Modellwelt großzügig ist (Modellwerte, keine reale Quelle). Nachjustierbar über `EVENT_COSTS`, `LIVING`, Preisgeldtabellen.
+- **Bewusst nicht umgesetzt:** Exhibitions (im Konzept genannt, aber noch keine Einladungslogik), Spitzen/Tips als Ausrüstungsteil.
 
 ## 8. Technische Architektur
 
@@ -182,6 +185,8 @@ src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
   ai.js         Zielwahl der KI mit Stilprofil
   stats.js      Statistik aus den Aufnahmen
   sim.js        automatische Simulation
+  economy.js    Kasse, Kosten, Sponsoren, Reputation, Personal
+  gear.js       Barrel/Flight/Shaft, verborgene Passung
   tournament.js Turnierformate (K.-o., Gruppen, Liga) als JSON-Zustandsmaschine
   calendar.js   Turnierkalender, Berechtigung, Feldbesetzung
   opponents.js  Gegnerprofile (Phase 1: handgebaut)

@@ -132,3 +132,6 @@ table.cal td { vertical-align: top; padding: 6px 8px; text-align: left; }
 table.cal ul.log { margin: 0; padding: 0; list-style: none; }
 table.cal ul.log li { margin-bottom: 8px; }
 .nowrap { white-space: nowrap; }
+
+.cash { font-variant-numeric: tabular-nums; font-weight: 600; }
+.cash.neg { color: #d9534f; }

@@ -9,11 +9,19 @@ import { knownShare } from '../core/checkout.js';
 import { rankTable, strengthRank, TOUR_CARDS } from '../core/ranking.js';
 import { humanCalendar, pendingOf, HUMAN_ID } from '../core/world.js';
 import { TIER_NAMES, RANK_CARDS, describeFormat } from '../core/calendar.js';
+import {
+  finOf, canAfford, eventCost, effectivePlan, trainingOpts, weeklyCost, acceptOffer, declineOffer, setJob, setStaff, buyGear, staffActive,
+  STAFF, LIVING, JOB_PAY, JOB_REST_SLOTS, MAX_SPONSORS,
+} from '../core/economy.js';
+import {
+  gearOf, gearPrefs, gearFeel, gearOffsets, describePart, partPrice, BARREL_WEIGHTS, FLIGHTS, SHAFTS, TIER_NAMES as GEAR_TIERS, FLIGHT_LABELS, SHAFT_LABELS,
+} from '../core/gear.js';
 import { COUNTRIES } from '../core/names.js';
 import { esc, fmt1 } from './dom.js';
 
 export const CAREER_KEY = 'darts:career';
 
+const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
 const stars = (v) => '★'.repeat(Math.round(v / 20)) + '☆'.repeat(5 - Math.round(v / 20));
 const signed = (n, d = 2) => `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d).replace('.', ',')}`;
 
@@ -42,12 +50,15 @@ export class TrainingView {
 
   // Vorschau: dieselbe Rechnung wie die echte Woche (Training ist deterministisch, nur die Verletzung würfelt).
   preview() {
-    return advanceWeek(this.p, this.c.plan, createRng(1), { noise: false }).report;
+    const fin = finOf(this.c);
+    return advanceWeek(this.p, effectivePlan(fin, this.c.plan), createRng(1), { noise: false, ...trainingOpts(fin) }).report;
   }
 
   render() {
     if (this.tab === 'welt' && this.world) return this.renderWorld();
     if (this.tab === 'kalender' && this.world) return this.renderCalendar();
+    if (this.tab === 'finanzen') return this.renderFinance();
+    if (this.tab === 'ausruestung') return this.renderGear();
     const p = this.p;
     const prev = this.preview();
     const injured = p.injuredWeeks > 0;
@@ -176,6 +187,13 @@ export class TrainingView {
     else if (act === 'tab-training') { this.tab = 'training'; this.render(); }
     else if (act === 'tab-welt') { this.tab = 'welt'; this.render(); }
     else if (act === 'tab-kalender') { this.tab = 'kalender'; this.render(); }
+    else if (act === 'tab-finanzen') { this.tab = 'finanzen'; this.render(); }
+    else if (act === 'tab-ausruestung') { this.tab = 'ausruestung'; this.render(); }
+    else if (act === 'job') this.finAct((f) => setJob(f, !f.job));
+    else if (act === 'coach' || act === 'physio') this.finAct((f) => setStaff(f, act, Number(e.target.closest('[data-act]').dataset.level)));
+    else if (act === 'offer-ok') this.finAct((f) => acceptOffer(f, Number(e.target.closest('[data-act]').dataset.id), this.world?.week ?? this.c.week));
+    else if (act === 'offer-no') this.finAct((f) => declineOffer(f, Number(e.target.closest('[data-act]').dataset.id)));
+    else if (act === 'buy') this.buy(e.target.closest('[data-act]').dataset);
     else if (act === 'enter') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), e.target.closest('[data-act]').dataset.ev); this.render(); }
     else if (act === 'leave') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), null); this.render(); }
     else if (act === 'world-play') this.onPlayWorld(this.c);
@@ -192,7 +210,8 @@ export class TrainingView {
     if (this.pending()) return;
     let played = 0;
     for (let i = 0; i < n; i++) {
-      const r = playWeek(this.c);
+      const fin = finOf(this.c);
+      const r = playWeek(this.c, effectivePlan(fin, this.c.plan), trainingOpts(fin));
       this.c = r.career;
       this.last = r.report;
       played++;
@@ -200,6 +219,7 @@ export class TrainingView {
       if (this.world && this.onStep) {
         const s = this.onStep(this.c);
         this.world = s.world;
+        if (s.career) this.c = s.career;
         if (s.pending) break;
       }
       if (careful && (r.report.newInjury || r.report.fatigueAfter >= TRAINING.injuryFatigue)) break;
@@ -235,8 +255,9 @@ export class TrainingView {
   }
 
   tabs() {
-    if (!this.world) return '';
-    return `<button class="${this.tab === 'training' ? 'primary' : ''}" data-act="tab-training">Training</button><button class="${this.tab === 'kalender' ? 'primary' : ''}" data-act="tab-kalender">Kalender</button><button class="${this.tab === 'welt' ? 'primary' : ''}" data-act="tab-welt">Welt</button>`;
+    const cash = `<span class="cash ${finOf(this.c).cash < 0 ? 'bad' : ''}" title="Kasse">${eur(finOf(this.c).cash)}</span>`;
+    if (!this.world) return cash;
+    return `${cash}<button class="${this.tab === 'training' ? 'primary' : ''}" data-act="tab-training">Training</button><button class="${this.tab === 'kalender' ? 'primary' : ''}" data-act="tab-kalender">Kalender</button><button class="${this.tab === 'finanzen' ? 'primary' : ''}" data-act="tab-finanzen">Finanzen</button><button class="${this.tab === 'ausruestung' ? 'primary' : ''}" data-act="tab-ausruestung">Ausrüstung</button><button class="${this.tab === 'welt' ? 'primary' : ''}" data-act="tab-welt">Welt</button>`;
   }
 
   renderWorld() {
@@ -280,6 +301,85 @@ export class TrainingView {
       </main>`;
   }
 
+  finAct(fn) {
+    try { this.c = { ...this.c, fin: fn(finOf(this.c)) }; } catch (err) { this.notice = err.message; }
+    this.persist();
+    this.render();
+  }
+
+  buy(d) {
+    const part = d.kind === 'barrel' ? { weight: Number(d.value), tier: Number(d.tier) } : d.kind === 'flight' ? { shape: d.value, tier: Number(d.tier) } : { length: d.value, tier: Number(d.tier) };
+    try { this.c = buyGear(this.c, d.kind, part); this.notice = null; } catch (err) { this.notice = err.message; }
+    this.persist();
+    this.render();
+  }
+
+  renderFinance() {
+    const fin = finOf(this.c);
+    const last = fin.last;
+    const active = staffActive(fin);
+    const staffRow = (kind, label) => `<div class="slots"><b>${label}</b> ${STAFF[kind].map((s, i) => `<button class="${fin[kind] === i ? 'primary' : ''}" data-act="${kind}" data-level="${i}">${esc(s.name)}${s.cost ? ` · ${eur(s.cost)}/Wo.` : ''}</button>`).join('')}</div>`;
+    const sponsors = fin.sponsors.map((s) => `<li><b>${esc(s.name)}</b>: ${eur(s.weekly)} pro Woche, Titelprämie ${eur(s.bonus)}, nur solange du Weltrangliste ≤ ${s.maxRank} hältst (bis Woche ${s.until})</li>`).join('');
+    const offers = fin.offers.map((o) => `<li><b>${esc(o.name)}</b>: ${eur(o.weekly)} pro Woche, Titelprämie ${eur(o.bonus)}, Bedingung Weltrangliste ≤ ${o.maxRank}, ${o.length} Wochen <span class="muted">(Angebot bis Woche ${o.validUntil})</span> <button data-act="offer-ok" data-id="${o.id}" ${fin.sponsors.length >= MAX_SPONSORS ? 'disabled' : ''}>Annehmen</button> <button data-act="offer-no" data-id="${o.id}">Ablehnen</button></li>`).join('');
+    const items = last ? last.items.map((i) => `<li class="${i.amount < 0 ? 'bad' : 'up'}">${i.amount < 0 ? '−' : '+'}${eur(Math.abs(i.amount))} <span class="muted">${esc(i.label)}</span></li>`).join('') : '';
+    this.root.innerHTML = `
+      <main class="career">
+        <header class="chead"><div><h1>Finanzen</h1><span class="muted">${esc(this.p.name)} · Ruf ${Math.round(fin.reputation)}/100</span></div><div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div></header>
+        <div class="cgrid">
+          <section class="panel wide">
+            <h3>Kasse: <span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span></h3>
+            ${fin.cash < 0 ? '<p class="bad">Pleite: Trainer und Physio sind ausgesetzt, kostenpflichtige Turniere sind gesperrt, bis die Kasse wieder im Plus ist. Nebenjob, günstige Turniere und Preisgeld bringen dich zurück.</p>' : ''}
+            <p class="muted small">Fixkosten pro Woche: ${eur(weeklyCost(fin))} (Lebenshaltung ${eur(LIVING)}${active ? '' : ', Staff ausgesetzt'}). Insgesamt gewonnen: Preisgeld ${eur(fin.totals.prize)}, Sponsoren ${eur(fin.totals.sponsor)}, Nebenjob ${eur(fin.totals.job)}; ausgegeben ${eur(fin.totals.spent)}.</p>
+            ${last ? `<p class="small"><b>Letzte Woche:</b> ${last.net >= 0 ? '+' : '−'}${eur(Math.abs(last.net))}</p><ul class="log">${items}</ul>` : '<p class="muted small">Noch keine Abrechnung: sie läuft nach jeder gespielten Woche.</p>'}
+            ${last?.forcedJob ? '<p class="bad small">Die Kasse war leer: du arbeitest wieder nebenher.</p>' : ''}
+            ${last?.ended?.length ? `<p class="bad small">Vertrag beendet: ${last.ended.map((e) => `${esc(e.name)} (${esc(e.why)})`).join(', ')}</p>` : ''}
+          </section>
+          <section class="panel">
+            <h3>Nebenjob</h3>
+            <p class="small">${fin.job ? `Du arbeitest nebenher: +${eur(JOB_PAY)} pro Woche, dafür fallen die letzten ${JOB_REST_SLOTS} Trainingstage aus (Sa, So werden Ruhe).` : 'Du bist Vollzeit-Spieler: volle Trainingswoche, aber kein Zusatzeinkommen.'}</p>
+            <div class="actions"><button data-act="job">${fin.job ? 'Job kündigen' : 'Wieder arbeiten'}</button></div>
+          </section>
+          <section class="panel">
+            <h3>Trainer und Physio</h3>
+            <p class="muted small">Trainer erhöht den Trainingsertrag (bis +16 %), Physio verbessert Erholung und senkt die Verletzungsanfälligkeit. Beide werden bei negativer Kasse ausgesetzt.</p>
+            ${staffRow('coach', 'Trainer')}${staffRow('physio', 'Physio')}
+          </section>
+          <section class="panel wide">
+            <h3>Sponsoren (${fin.sponsors.length}/${MAX_SPONSORS})</h3>
+            <ul class="log">${sponsors || '<li class="muted">Keine Verträge.</li>'}</ul>
+            <h3>Angebote</h3>
+            <ul class="log">${offers || '<li class="muted">Aktuell keine Angebote. Neue kommen etwa alle 8 Wochen, bessere mit höherem Ruf (Erfolge und Weltranglistenplatz).</li>'}</ul>
+          </section>
+        </div>
+      </main>`;
+  }
+
+  renderGear() {
+    const gear = gearOf(this.c);
+    const prefs = gearPrefs(this.c.seed);
+    const feel = gearFeel(gear, prefs);
+    const fin = finOf(this.c);
+    const off = gearOffsets(gear, prefs);
+    const sg = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1).replace('.', ',')}`;
+    const cls = (w) => (w === 'sehr gut' || w === 'gut' ? 'up' : w === 'mäßig' ? '' : 'bad');
+    const shop = (kind, label, options) => `<div class="panel"><h3>${label}: ${esc(describePart(kind, gear[kind]))} <span class="${cls(feel[kind])}">· Gefühl: ${feel[kind]}</span></h3>${GEAR_TIERS.map((t, tier) => `<div class="slots"><b>${t}</b> ${options.map((o) => `<button data-act="buy" data-kind="${kind}" data-value="${o.value}" data-tier="${tier}" ${fin.cash < partPrice(kind, tier) ? 'disabled' : ''} title="${eur(partPrice(kind, tier))}">${o.label}</button>`).join('')} <span class="muted small">${eur(partPrice(kind, tier))}</span></div>`).join('')}</div>`;
+    this.root.innerHTML = `
+      <main class="career">
+        <header class="chead"><div><h1>Ausrüstung</h1><span class="muted">${esc(this.p.name)} · Kasse ${eur(fin.cash)}</span></div><div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div></header>
+        <div class="cgrid">
+          <section class="panel wide">
+            <h3>Wirkung im Match</h3>
+            <p class="small">Scoring ${sg(off.scoring)} · Doppel ${sg(off.doubles)} · Konstanz ${sg(off.consistency)} Punkte (zusätzlich zu den Attributen, nur im Match).</p>
+            <p class="muted small">Jeder Spieler hat verborgene Vorlieben bei Gewicht, Flight-Form und Shaft-Länge. Das „Gefühl“ zeigt, wie gut die aktuellen Teile passen; die Vorlieben selbst erfährst du nur durch Ausprobieren, und jeder Wechsel kostet Geld. Hochwertigere Teile geben nur einen kleinen Bonus und ersetzen die Passung nicht. Gesamtwirkung: wenige Punkte, etwa ein Trainingsjahr.</p>
+            ${this.notice ? `<p class="bad small">${esc(this.notice)}</p>` : ''}
+          </section>
+          ${shop('barrel', 'Barrel', BARREL_WEIGHTS.map((w) => ({ value: w, label: `${w} g` })))}
+          ${shop('flight', 'Flight', FLIGHTS.map((f) => ({ value: f, label: FLIGHT_LABELS[f] })))}
+          ${shop('shaft', 'Shaft', SHAFTS.map((x) => ({ value: x, label: SHAFT_LABELS[x] })))}
+        </div>
+      </main>`;
+  }
+
   standing(table) {
     const me = table.find((r) => r.id === HUMAN_ID);
     if (!me) return '';
@@ -298,10 +398,12 @@ export class TrainingView {
     const rows = cal.map((c) => {
       const items = c.events.map((e) => {
         const tier = TIER_NAMES[e.ev.tier];
+        const cost = eventCost(e.id);
+        const afford = canAfford(finOf(this.c), e.id);
         const btn = e.entered
           ? `<span class="up">✓ angemeldet</span> <button data-act="leave" data-week="${c.week}">Abmelden</button>`
-          : e.ok ? `<button data-act="enter" data-week="${c.week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${esc(e.reason)}</span>`;
-        return `<li class="${e.ok ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${tier} · ${e.ev.size} Plätze · ${esc(e.ev.entry)}</span><br><span class="muted small">Modus: ${esc(describeFormat(e.ev))}</span><br>${btn}</li>`;
+          : e.ok && afford ? `<button data-act="enter" data-week="${c.week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${e.ok ? `zu wenig Geld (kostet ${eur(cost)})` : esc(e.reason)}</span>`;
+        return `<li class="${e.ok ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${tier} · ${e.ev.size} Plätze · ${esc(e.ev.entry)}${cost ? ` · Kosten ${eur(cost)}` : ''}</span><br><span class="muted small">Modus: ${esc(describeFormat(e.ev))}</span><br>${btn}</li>`;
       }).join('');
       return `<tr><td class="nowrap">${c.week === w.week ? '<b>diese Woche</b>' : `Woche ${c.week}`}<br><span class="muted small">Jahr ${Math.floor(c.week / 52) + 1}, KW ${c.yearWeek + 1}</span></td><td><ul class="log">${items}</ul></td></tr>`;
     }).join('');

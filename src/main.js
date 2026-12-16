@@ -4,6 +4,9 @@ import { OPPONENTS, START_LEVELS } from './core/opponents.js';
 import { MatchView, SAVE_KEY } from './ui/match-ui.js';
 import { esc } from './ui/dom.js';
 import { TrainingView, CAREER_KEY } from './ui/career-ui.js';
+import { rankTable } from './core/ranking.js';
+import { finOf, settleWeek, canAfford } from './core/economy.js';
+import { applyGear, gearOf } from './core/gear.js';
 import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { createCareer, toMatchPlayer, applyMatchResult } from './core/player.js';
 
@@ -45,8 +48,19 @@ function bookWorldResult(career, last) {
   return applyMatchResult(career, { legsPlayed: last.legsPlayed, opponentRatings: last.opponent.ratings, won: last.won });
 }
 
+// Spieler mit Ausrüstungszuschlägen: so tritt er im Match und in der Welt an
+const withGear = (career) => applyGear(career.player, gearOf(career), career.seed);
+
 function stepWithHuman(world, career) {
-  return stepWorld(syncHuman(world, career.player));
+  return stepWorld(syncHuman(world, withGear(career)));
+}
+
+// Wochenabrechnung der Karriere (Preisgeld, Kosten, Sponsoren, Ruf) nach einer abgeschlossenen Welt-Woche
+function bookEconomy(career, world, r) {
+  if (r.pending) return career;
+  const rank = rankTable(world.players, world.ledger, world.week, world.cards).find((x) => x.id === HUMAN_ID)?.rank ?? 480;
+  const { fin } = settleWeek(finOf(career), { week: world.week - 1, rank, rows: r.events.filter((e) => e.human) });
+  return { ...career, fin };
 }
 
 function openTraining() {
@@ -58,12 +72,20 @@ function openTraining() {
   if (!humanOf(world)) world = addHuman(world, career.player, 'DE');
   saveWorld(world);
   const ctl = {
-    onStep: (c) => { const r = stepWithHuman(world, c); world = r.world; saveWorld(world); return r; },
+    onStep: (c) => {
+      // Anmeldung verfällt, wenn das Geld für Startgeld und Reise nicht mehr reicht
+      const entry = world.entries[world.week];
+      if (entry && !canAfford(finOf(c), entry)) world = enterEvent(world, world.week, null);
+      const r = stepWithHuman(world, c);
+      world = r.world; saveWorld(world);
+      const career = bookEconomy(c, world, r);
+      return { ...r, career };
+    },
     onEnter: (week, evId) => { world = enterEvent(world, week, evId || null); saveWorld(world); return world; },
     onSimWorld: (c) => {
-      const r = resolveHumanMatch(syncHuman(world, c.player), 'simulate');
+      const r = resolveHumanMatch(syncHuman(world, withGear(c)), 'simulate');
       world = r.world; saveWorld(world);
-      const next = bookWorldResult(c, r.last);
+      const next = bookEconomy(bookWorldResult(c, r.last), world, r);
       saveCareer(next);
       return { career: next, world };
     },
@@ -82,7 +104,7 @@ function openTraining() {
 function startCareerMatch(oppId, formatId, career) {
   const opp = OPPONENTS.find((o) => o.id === oppId) ?? OPPONENTS[1];
   const s = (Math.random() * 2 ** 31) >>> 0;
-  const match = new Match({ players: [toMatchPlayer(career.player), opp], format: FORMATS[formatId] ?? FORMATS.legs5, seed: s, firstThrower: s % 2 });
+  const match = new Match({ players: [toMatchPlayer(withGear(career)), opp], format: FORMATS[formatId] ?? FORMATS.legs5, seed: s, firstThrower: s % 2 });
   view?.destroy();
   view = new MatchView(app, match, {
     human: 0,
@@ -98,7 +120,7 @@ function startWorldMatch(world, career) {
   const pm = pendingOf(world);
   if (!pm) return openTraining();
   const s = (Math.random() * 2 ** 31) >>> 0;
-  const match = new Match({ players: [toMatchPlayer(career.player), toMatchPlayer(pm.opponent)], format: pm.fmt, seed: s, firstThrower: s % 2 });
+  const match = new Match({ players: [toMatchPlayer(withGear(career)), toMatchPlayer(pm.opponent)], format: pm.fmt, seed: s, firstThrower: s % 2 });
   view?.destroy();
   view = new MatchView(app, match, {
     human: 0,
@@ -117,13 +139,13 @@ function finishWorldMatch(match, human, oppId) {
   const legs = [0, 0];
   for (const r of match.legResults) legs[r.winner]++;
   const won = match.winner === human;
-  const r = resolveHumanMatch(syncHuman(world, career.player), {
+  const r = resolveHumanMatch(syncHuman(world, withGear(career)), {
     winner: won ? HUMAN_ID : oppId,
     legs: [legs[human], legs[1 - human]],
     sets: [match.sets[human], match.sets[1 - human]],
   });
   saveWorld(r.world);
-  saveCareer(bookWorldResult(career, r.last));
+  saveCareer(bookEconomy(bookWorldResult(career, r.last), r.world, r));
 }
 
 function loadSaved() {

@@ -7,6 +7,8 @@
 //    experience (0–100), fatigue (0–100), injuredWeeks, style }
 // Die Matchengine bekommt über toMatchPlayer() Werte und „Frische“ (energy = 100 − fatigue).
 import { createRng } from './rng.js';
+import { createFinance } from './economy.js';
+import { DEFAULT_GEAR } from './gear.js';
 
 export const ATTRS = ['scoring', 'doubles', 'checkout', 'consistency', 'mental', 'stamina'];
 export const ATTR_LABELS = {
@@ -264,7 +266,8 @@ export function injuryChance(fatigue, age = 25, fragility = 1) {
  * `noise: false` rechnet den Erwartungswert ohne Ertragsstreuung und Durchbrüche (für Vorschauen).
  * Rückgabe: { player, report }.
  */
-export function advanceWeek(player, plan, rng, { noise = true } = {}) {
+// boost: Trainereffekt auf den Ertrag je Einheit, recoveryMul/fragilityMul: Physio (Erholung, Verletzungsanfälligkeit); Standard 1
+export function advanceWeek(player, plan, rng, { noise = true, boost = 1, recoveryMul = 1, fragilityMul = 1 } = {}) {
   validatePlan(plan);
   const tr = traitsOf(player);
   const next = { ...player, ratings: { ...player.ratings } };
@@ -278,7 +281,7 @@ export function advanceWeek(player, plan, rng, { noise = true } = {}) {
   for (const act of plan) {
     const eff = injured ? 'rest' : act;
     if (eff === 'rest') {
-      fatigue -= TRAINING.restRecovery * tr.recovery;
+      fatigue -= TRAINING.restRecovery * tr.recovery * recoveryMul;
       continue;
     }
     units++;
@@ -286,7 +289,7 @@ export function advanceWeek(player, plan, rng, { noise = true } = {}) {
     const b = trainingBreakdown({ ...next, fatigue: clamp(fatigue, 0, 100) }, eff);
     const luck = noise ? Math.exp(sigma * rng.gauss() - (sigma * sigma) / 2) : 1;
     const before = next.ratings[eff];
-    next.ratings[eff] = Math.min(capOf(next, eff), before + b.gain * Math.pow(TRAINING.repeatDecay, n - 1) * luck);
+    next.ratings[eff] = Math.min(capOf(next, eff), before + b.gain * boost * Math.pow(TRAINING.repeatDecay, n - 1) * luck);
     gains[eff] += next.ratings[eff] - before;
     fatigue += eff === 'stamina' ? TRAINING.fatiguePerStaminaUnit : TRAINING.fatiguePerUnit;
   }
@@ -304,7 +307,7 @@ export function advanceWeek(player, plan, rng, { noise = true } = {}) {
     }
   }
 
-  fatigue -= (TRAINING.weeklyRecovery + (6 * next.ratings.stamina) / 100) * tr.recovery;
+  fatigue -= (TRAINING.weeklyRecovery + (6 * next.ratings.stamina) / 100) * tr.recovery * recoveryMul;
   fatigue = clamp(fatigue, 0, 100);
 
   // Alterung (nach dem Training): trainieren kann den Abbau nur ausgleichen
@@ -318,7 +321,7 @@ export function advanceWeek(player, plan, rng, { noise = true } = {}) {
   let injuredWeeks = Math.max(0, player.injuredWeeks - 1);
   let newInjury = false;
   const roll = rng.next();
-  if (!injured && roll < injuryChance(fatigue, player.age, tr.fragility)) {
+  if (!injured && roll < injuryChance(fatigue, player.age, tr.fragility * fragilityMul)) {
     injuredWeeks = rng.next() < TRAINING.longInjuryChance ? 8 + rng.int(23) : 1 + rng.int(6);
     newInjury = true;
   }
@@ -424,13 +427,15 @@ export function createCareer({ name = 'Du', seed = 1, age, level, archetype = 'r
     v: CAREER_VERSION, seed, week: 0, archetype: kind,
     player,
     plan: recommendedPlan(player), // passt zur persönlichen Erholung (Standardplan nur bei durchschnittlicher)
+    fin: createFinance(),          // Kasse, Sponsoren, Ruf (Phase 5)
+    gear: DEFAULT_GEAR,            // Ausrüstung (Phase 5)
     log: [],
   };
 }
 
 /** Eine Woche weiter. Rückgabe: neuer Spielstand (Eingabe unverändert) und der Wochenbericht. */
-export function playWeek(career, plan = career.plan) {
-  const { player, report } = advanceWeek(career.player, plan, weekRng(career.seed, career.week));
+export function playWeek(career, plan = career.plan, opts = {}) {
+  const { player, report } = advanceWeek(career.player, plan, weekRng(career.seed, career.week), opts);
   const entry = { week: career.week + 1, report };
   return { career: { ...career, player, plan: [...plan], week: career.week + 1, log: [...career.log, entry].slice(-104) }, report };
 }

@@ -1,6 +1,6 @@
 # Darts Manager (Solo Career)
 
-Siehe [CONCEPT.md](CONCEPT.md) für Konzept, Architektur und Fahrplan. Aktueller Stand: Phase 4 (Turniere, Kalender, dein Spieler als Teilnehmer) auf Spielerentwicklung und 501-Matchengine.
+Siehe [CONCEPT.md](CONCEPT.md) für Konzept, Architektur und Fahrplan. Aktueller Stand: Phase 5 (Ökonomie und Ausrüstung auf Turnieren, Kalender, dein Spieler als Teilnehmer) auf Spielerentwicklung und 501-Matchengine.
 
 ```
 npm install
