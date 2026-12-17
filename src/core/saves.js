@@ -4,7 +4,7 @@
 // restliche Code unverändert. Inaktive Karrieren liegen als ein Block unter `darts:slot:<id>`; `darts:slots` ist
 // das Verzeichnis. Wechseln = aktive Schlüssel in den Block der alten Karriere sichern, den Block der neuen einspielen.
 
-export const KEYS = { career: 'darts:career', world: 'darts:world', real: 'darts:realmatch' };
+export const KEYS = { career: 'darts:career', world: 'darts:world', real: 'darts:realmatch', drill: 'darts:drill' };
 const INDEX = 'darts:slots';
 const blobKey = (id) => `darts:slot:${id}`;
 export const EXPORT_APP = 'darts-manager';
@@ -54,7 +54,7 @@ export function listSlots(store) {
   return idx.slots.map((s) => ({ ...s, active: s.id === idx.active })).sort((a, b) => b.updated - a.updated);
 }
 
-const readActive = (store) => ({ career: store.getItem(KEYS.career), world: store.getItem(KEYS.world), real: store.getItem(KEYS.real) });
+const readActive = (store) => ({ career: store.getItem(KEYS.career), world: store.getItem(KEYS.world), real: store.getItem(KEYS.real), drill: store.getItem(KEYS.drill) });
 function clearActive(store) { for (const k of Object.values(KEYS)) store.removeItem(k); }
 function putActive(store, blob) {
   clearActive(store);

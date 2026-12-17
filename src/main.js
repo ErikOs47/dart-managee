@@ -4,13 +4,15 @@ import { OPPONENTS } from './core/opponents.js';
 import { esc } from './ui/dom.js';
 import { TrainingView, CAREER_KEY } from './ui/career-ui.js';
 import { rankTable } from './core/ranking.js';
-import { finOf, settleWeek, canAfford } from './core/economy.js';
+import { finOf, settleWeek, canAfford, refreshExhibitions, settleExhibition } from './core/economy.js';
 import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { toMatchPlayer } from './core/player.js';
 import { makeMatchRecord, recordMatch } from './core/history.js';
 import { listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, importSlot } from './core/saves.js';
 import { RealMatch, createRealCareer, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS, CAREER_VERSION } from './core/reallife.js';
 import { RealMatchView, REAL_SAVE_KEY, formatText } from './ui/real-ui.js';
+import { DrillView, DRILL_SAVE_KEY } from './ui/drill-ui.js';
+import { scoringSession, bobsSession } from './core/drills.js';
 
 const app = document.getElementById('app');
 let view = null;
@@ -52,8 +54,12 @@ function stepWithHuman(world, career) {
 function bookEconomy(career, world, r) {
   if (r.pending) return career;
   const rank = rankTable(world.players, world.ledger, world.week, world.cards).find((x) => x.id === HUMAN_ID)?.rank ?? 480;
-  const { fin } = settleWeek(finOf(career), { week: world.week - 1, rank, rows: r.events.filter((e) => e.human) });
-  return { ...career, fin };
+  const settled = settleWeek(finOf(career), { week: world.week - 1, rank, rows: r.events.filter((e) => e.human) }).fin;
+  // Einladungen zu Exhibitions: bekannte Gegner aus den Top-Plätzen der Welt
+  const table = rankTable(world.players, world.ledger, world.week, world.cards);
+  const names = new Map(world.players.map((p) => [p.id, p.name]));
+  const pool = table.filter((x) => x.id !== HUMAN_ID).slice(0, Math.max(16, rank) + 1).map((x) => ({ id: x.id, name: names.get(x.id), rank: x.rank }));
+  return { ...career, fin: refreshExhibitions(settled, { week: world.week, seed: career.seed, pool, rank }) };
 }
 
 function openTraining() {
@@ -83,6 +89,8 @@ function openTraining() {
     ...ctl,
     onSave: saveCareer,
     onTest: (c) => startRealTest(c),
+    onExhibition: (id, c) => startRealExhibition(id, c, world),
+    onDrill: (kind, c) => startDrill(kind, null),
     onExit: menu,
     opponents: OPPONENTS,
     onPlay: (oppId, formatId, c) => startRealFriendly(oppId, formatId, c),
@@ -137,6 +145,46 @@ function finishRealFriendly(match, oppId) {
   saveCareer(logMatch(recordSession(career, matchSession(career.week, humanStats(match), { won: match.winner === 0, opp: oppId, friendly: true })), { opp, won: match.winner === 0, legs: [l[0], l[1]], stats: humanStats(match), friendly: true }));
 }
 
+// Exhibition: Einladung annehmen, Match gegen einen bekannten Spieler der Welt; Antrittsgeld und Ruf werden beim Ende gebucht
+function startRealExhibition(offerId, career, world) {
+  const offer = finOf(career).exhib?.find((o) => o.id === offerId);
+  const opp = offer && world?.players.find((p) => p.id === offer.oppId);
+  if (!offer || !opp) return openTraining();
+  const format = scaleFormat(FORMATS[offer.format] ?? FORMATS.legs3, career.real.short);
+  realView(career, { opp: toMatchPlayer(opp), format, meta: { exhibition: true, offerId, oppId: opp.id, format }, onFinished: (m) => finishRealExhibition(m, offerId, opp) });
+}
+
+function finishRealExhibition(match, offerId, opp) {
+  const career = loadCareer();
+  if (!career?.real || !finOf(career).exhib?.some((o) => o.id === offerId)) return; // schon verbucht
+  const won = match.winner === 0;
+  const l = legCount(match);
+  const fin = settleExhibition(finOf(career), offerId, { won });
+  const booked = recordSession({ ...career, fin }, matchSession(career.week, humanStats(match), { won, opp: opp.id, friendly: true }));
+  saveCareer(logMatch(booked, { opp: { id: opp.id, name: opp.name }, won, legs: [l[0], l[1]], stats: humanStats(match), ev: 'Exhibition', friendly: true }));
+}
+
+// Trainingsspiele (Scoring-Runde, Bob's 27)
+function startDrill(kind, state) {
+  view?.destroy();
+  view = new DrillView(app, {
+    kind, state,
+    onExit: openTraining,
+    onFinish: (st) => {
+      const career = loadCareer();
+      if (career?.real) {
+        const session = kind === 'scoring' ? scoringSession(career.week, st) : bobsSession(career.week, st);
+        saveCareer(recordSession(career, session));
+      }
+      openTraining();
+    },
+  });
+}
+
+function loadDrillSaved() {
+  try { const raw = localStorage.getItem(DRILL_SAVE_KEY); return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+
 function startRealWorld(world, career) {
   const pm = pendingOf(world);
   if (!pm) return openTraining();
@@ -181,11 +229,11 @@ function resumeReal(saved) {
 
   const m = RealMatch.fromJSON(saved.match);
   const meta = saved.meta ?? {};
-  const opp = meta.world || meta.test ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
+  const opp = meta.world || meta.test || meta.exhibition ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
   realView(career, {
     opp: { ...m.players[1], tier: opp.tier }, format: m.format, meta, match: m, feed: saved.feed ?? [],
     solo: !!meta.test,
-    onFinished: (mm) => (meta.test ? finishRealTest(mm) : meta.world ? finishRealWorld(mm, meta.oppId) : finishRealFriendly(mm, meta.oppId)),
+    onFinished: (mm) => (meta.test ? finishRealTest(mm) : meta.exhibition ? finishRealExhibition(mm, meta.offerId, { id: meta.oppId, name: m.players[1].name }) : meta.world ? finishRealWorld(mm, meta.oppId) : finishRealFriendly(mm, meta.oppId)),
   });
 }
 
@@ -250,6 +298,7 @@ function menu() {
   view?.destroy();
   view = null;
   const realSaved = loadRealSaved();
+  const drillSaved = loadCareer() ? loadDrillSaved() : null;
   const career = loadCareer();
   let slots = [];
   try { slots = listSlots(localStorage); } catch { /* Speicher gesperrt */ }
@@ -258,6 +307,7 @@ function menu() {
       <h1>Darts Manager</h1>
       <p class="sub">Deine Real-Life-Karriere: du wirfst echte Darts, die App führt Welt, Turniere und Gegner</p>
       ${career ? `<div class="card"><b>${esc(career.player.name)}</b><p class="muted">${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button></div>` : ''}
+      ${drillSaved ? '<div class="card"><b>Laufendes Trainingsspiel</b><p class="muted">' + (drillSaved.kind === 'scoring' ? 'Scoring-Runde' : "Bob's 27") + '</p><button class="primary" id="resume-drill">Fortsetzen</button></div>' : ''}
       ${realSaved ? `<div class="card"><b>Laufendes Match</b><p class="muted">gegen ${esc(realSaved.match.players[1].name)}</p><button class="primary" id="resume-real">Fortsetzen</button></div>` : ''}
       ${slotsCard(slots)}
       <div class="card"><b>Neue Karriere</b>
@@ -268,6 +318,7 @@ function menu() {
       </div>
     </main>`;
   app.querySelector('#career-go')?.addEventListener('click', openTraining);
+  app.querySelector('#resume-drill')?.addEventListener('click', () => startDrill(drillSaved.kind, drillSaved.state));
   app.querySelector('#resume-real')?.addEventListener('click', () => resumeReal(realSaved));
   app.querySelector('#real-new')?.addEventListener('click', () => {
     const name = app.querySelector('#real-name')?.value.trim() || 'Du';

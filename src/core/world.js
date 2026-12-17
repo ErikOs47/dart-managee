@@ -136,7 +136,7 @@ function settle(world, week, players, done, { quiet = false } = {}) {
   let qualified = world.qualified;
   const nameOf = new Map(players.map((p) => [p.id, p.name]));
   for (const t of done) {
-    for (const [id, amount] of Object.entries(t.result.prizes)) prizes[id] = (prizes[id] ?? 0) + amount;
+    if (EVENTS[t.evId]?.ranking !== false) for (const [id, amount] of Object.entries(t.result.prizes)) prizes[id] = (prizes[id] ?? 0) + amount; // Premier League zählt nicht für die Order of Merit
     if (t.evId === 'quali') qualified = t.result.survivors;
     if (t.evId === 'worlds') qualified = [];
     if (t.evId === 'qschool') for (const id of t.result.survivors) cards[id] = week + CARD_WEEKS;

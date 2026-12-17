@@ -199,3 +199,14 @@ table.cal ul.log li { margin-bottom: 8px; }
 .slotrow.active { border-color: var(--accent); }
 .slotrow .actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .slotrow button { min-height: 36px; padding: 4px 10px; }
+
+/* Trainingsspiele, Preisgelder */
+.drills { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.drills > div { border: 1px solid var(--line, #2a3340); border-radius: 8px; padding: 10px; display: grid; gap: 6px; align-content: start; }
+.drill { max-width: 520px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+.drill .big { font-size: 32px; font-weight: 700; }
+.drill .hitbtns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.drill .hitbtns button { min-height: 56px; font-size: 20px; }
+.drill input[type=number] { font-size: 22px; width: 100%; }
+details summary { cursor: pointer; padding: 4px 0; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }

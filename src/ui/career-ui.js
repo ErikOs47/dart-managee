@@ -2,8 +2,8 @@
 import { overall } from '../core/player.js';
 import { rankTable, strengthRank, TOUR_CARDS } from '../core/ranking.js';
 import { humanCalendar, pendingOf, HUMAN_ID } from '../core/world.js';
-import { TIER_NAMES, RANK_CARDS, describeFormat } from '../core/calendar.js';
-import { finOf, canAfford, eventCost, weeklyCost, acceptOffer, declineOffer, setJob, MAX_SPONSORS, LIVING, JOB_PAY } from '../core/economy.js';
+import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable } from '../core/calendar.js';
+import { finOf, canAfford, canAffordExhibition, eventCost, weeklyCost, acceptOffer, declineOffer, setJob, MAX_SPONSORS, LIVING, JOB_PAY } from '../core/economy.js';
 import { COUNTRIES } from '../core/names.js';
 import { estimate, practiceSession, recordSession, advanceRealWeek, needsTest, TEST_LEGS } from '../core/reallife.js';
 import { recordsOf, headToHead, recent, titlesOf, trendOf } from '../core/history.js';
@@ -12,15 +12,17 @@ import { esc, fmt1 } from './dom.js';
 
 export const CAREER_KEY = 'darts:career';
 
-const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
 
 export class TrainingView {
-  constructor(root, career, { onTest, onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld }) {
+  constructor(root, career, { onTest, onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onExhibition, onDrill }) {
     this.root = root;
     this.c = career;
     this.world = world;     // Welt (Phase 3) oder null
     this.onStep = onStep;   // (Karriere) → { world, pending }: eine Weltwoche; hält an, wenn ein Spiel des Menschen ansteht
     this.onEnter = onEnter; // (Woche, Turnier-ID | null) → neue Welt: Anmeldung
+    this.onExhibition = onExhibition; // (Einladungs-ID, Karriere) → startet die Exhibition
+    this.onDrill = onDrill;           // ('scoring' | 'bobs27', Karriere) → startet ein Trainingsspiel
     this.onPlayWorld = onPlayWorld; // (Karriere) → startet das offene Turnierspiel im Matchbildschirm
     this.tab = 'logbuch';
     this.rows = 40;
@@ -105,8 +107,14 @@ export class TrainingView {
               <button data-act="weeks4" ${blocked ? 'disabled' : ''}>4 Wochen</button>
             </div>
           </section>
+          ${this.exhibitionPanel(blocked)}
           <section class="panel wide">
-            <h3>Freundschaftsspiel (zählt für deine Werte, nicht für die Rangliste)</h3>
+            <h3>Trainingsspiele (zählen für deine Werte, nicht für die Rangliste)</h3>
+            <div class="drills">
+              <div><b>Scoring-Runde</b><p class="muted small">20 Aufnahmen frei auf Scoring (meist T20), jede Aufnahme eintippen. Liefert Average.</p><button data-act="drill-scoring" ${test ? 'disabled' : ''}>Starten</button></div>
+              <div><b>Bob's 27</b><p class="muted small">D1 bis D20, je 3 Darts, Treffer zählen. Liefert Doppelquote (ohne Finish-Druck, fällt meist höher aus als im Match).</p><button data-act="drill-bobs27" ${test ? 'disabled' : ''}>Starten</button></div>
+            </div>
+            <p class="small"><b>Trainingsmatch gegen einen Gegner</b></p>
             <div class="slots">
               <label>Gegner<select id="opp">${this.opponents.map((o) => `<option value="${o.id}">${esc(o.name)} · ${esc(o.tier)}</option>`).join('')}</select></label>
               <label>Format<select id="fmt"><option value="legs3">Erster auf 3 Legs</option><option value="legs5" selected>Erster auf 5 Legs</option><option value="sets2">2 Gewinnsätze</option></select></label>
@@ -115,6 +123,24 @@ export class TrainingView {
           </section>
         </div>
       </main>`;
+  }
+
+  exhibitionPanel(blocked) {
+    const fin = finOf(this.c);
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
+    const list = (fin.exhib ?? []).map((o) => `<li><b>${esc(o.oppName)}</b> <span class="muted small">(Weltrang ${o.oppRank}) · Erster auf 3 Legs · gültig bis Woche ${o.until - 1}</span><br><span class="small">Antrittsgeld ${eur(o.fee)}, Siegprämie ${eur(o.bonus)}, Reise ${eur(o.travel)}</span>
+      <button data-act="exhib" data-id="${o.id}" ${blocked || !canAffordExhibition(fin, o) ? 'disabled' : ''}>Annehmen und spielen</button></li>`).join('');
+    return `<section class="panel wide"><h3>Exhibitions (Einladungen)</h3>
+      <ul class="log">${list || '<li class="muted">Keine Einladung. Je höher dein Ruf, desto häufiger und besser bezahlt. Neue Einladungen kommen beim Wochenabschluss.</li>'}</ul>
+      <p class="muted small">Schaukämpfe gegen bekannte Spieler: Antrittsgeld bekommst du auch bei einer Niederlage. Sie zählen nicht für die Rangliste, wohl aber für deine Werte und deinen Ruf. Beträge sind Modellwerte.</p></section>`;
+  }
+
+  prizePanel() {
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
+    const items = PRIORITY.map((id) => EVENTS[id]).map((ev) => `<details><summary><b>${esc(ev.name)}</b> <span class="muted small">${TIER_NAMES[ev.tier]}${ev.ranking === false ? ' · zählt nicht für die Rangliste' : ''}</span></summary>
+      <table class="stats"><tbody>${prizeTable(ev).map((r) => `<tr><td>${esc(r.label)}</td><td class="num">${eur(r.amount)}</td></tr>`).join('')}</tbody></table></details>`).join('');
+    return `<section class="panel wide"><h3>Preisgelder</h3>${items}
+      <p class="muted small">Die Werte folgen den echten PDC-Preisgeldern (Welt: 2026/27, Players Championship 2026, Grand Slam, Matchplay und Grand Prix 2025, Premier League 2025, Challenge Tour 2026). Zuordnung zu den Spielnamen und Quellen stehen in CONCEPT.md. Die Preisgelder der Rangliste (Order of Merit) werden über 24 Monate gezählt.</p></section>`;
   }
 
   handleClick(e) {
@@ -138,6 +164,9 @@ export class TrainingView {
     else if (act === 'short') { this.c = { ...this.c, real: { ...this.c.real, short: !this.c.real.short } }; this.persist(); this.render(); }
     else if (act === 'world-play') this.onPlayWorld(this.c);
     else if (act.startsWith('rows-')) { this.rows = Number(act.slice(5)); this.render(); }
+    else if (act === 'drill-scoring') this.onDrill('scoring', this.c);
+    else if (act === 'drill-bobs27') this.onDrill('bobs27', this.c);
+    else if (act === 'exhib') this.onExhibition(e.target.closest('[data-act]').dataset.id, this.c);
     else if (act === 'play') this.onPlay(this.root.querySelector('#opp').value, this.root.querySelector('#fmt').value, this.c);
   }
 
@@ -191,7 +220,7 @@ export class TrainingView {
     const others = w.players.filter((x) => !x.human);
     const sRank = strengthRank(others, p.ratings);
     const cutoff = others.map((x) => overall(x.ratings)).sort((a, b) => b - a)[TOUR_CARDS - 1];
-    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
     const rows = table.slice(0, this.rows).map((r) => {
       const x = byId.get(r.id);
       return `<tr class="${x.human ? 'me' : r.tourCard ? '' : 'muted'}"><td>${r.rank}</td><td>${esc(x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td>${eur(r.money)}</td></tr>`;
@@ -241,7 +270,7 @@ export class TrainingView {
           <section class="panel wide">
             <h3>Kasse: <span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span></h3>
             ${fin.cash < 0 ? '<p class="bad">Pleite: kostenpflichtige Turniere sind gesperrt, bis die Kasse wieder im Plus ist. Nebenjob, günstige Turniere und Preisgeld bringen dich zurück.</p>' : ''}
-            <p class="muted small">Fixkosten pro Woche: ${eur(weeklyCost(fin))} (Lebenshaltung ${eur(LIVING)}). Insgesamt gewonnen: Preisgeld ${eur(fin.totals.prize)}, Sponsoren ${eur(fin.totals.sponsor)}, Nebenjob ${eur(fin.totals.job)}; ausgegeben ${eur(fin.totals.spent)}.</p>
+            <p class="muted small">Fixkosten pro Woche: ${eur(weeklyCost(fin))} (Lebenshaltung ${eur(LIVING)}). Insgesamt gewonnen: Preisgeld ${eur(fin.totals.prize)}, Sponsoren ${eur(fin.totals.sponsor)}, Exhibitions ${eur(fin.totals.exhib ?? 0)}, Nebenjob ${eur(fin.totals.job)}; ausgegeben ${eur(fin.totals.spent)}.</p>
             ${last ? `<p class="small"><b>Letzte Woche:</b> ${last.net >= 0 ? '+' : '−'}${eur(Math.abs(last.net))}</p><ul class="log">${items}</ul>` : '<p class="muted small">Noch keine Abrechnung: sie läuft nach jeder gespielten Woche.</p>'}
             ${last?.forcedJob ? '<p class="bad small">Die Kasse war leer: du arbeitest wieder nebenher.</p>' : ''}
             ${last?.ended?.length ? `<p class="bad small">Vertrag beendet: ${last.ended.map((e) => `${esc(e.name)} (${esc(e.why)})`).join(', ')}</p>` : ''}
@@ -301,7 +330,7 @@ export class TrainingView {
   standing(table) {
     const me = table.find((r) => r.id === HUMAN_ID);
     if (!me) return '';
-    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
     const q = this.world.qualified.includes(HUMAN_ID);
     const until = this.world.cards[HUMAN_ID];
     return `<p>Weltrangliste: Platz <b>${me.rank}</b> (${eur(me.money)}) · ${me.tourCard ? `<span class="up">Tourkarte${me.rank > RANK_CARDS && until ? ` (Q-School, bis Woche ${until})` : ''}</span>` : 'keine Tourkarte'}${q ? ' · <span class="up">für die WM qualifiziert</span>' : ''}</p>`;
@@ -312,7 +341,7 @@ export class TrainingView {
     const table = rankTable(w.players, w.ledger, w.week, w.cards);
     const cal = humanCalendar(w, 10);
     const p = this.p;
-    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
     const rows = cal.map((c) => {
       const items = c.events.map((e) => {
         const tier = TIER_NAMES[e.ev.tier];
@@ -336,11 +365,12 @@ export class TrainingView {
           <section class="panel wide">
             <h3>Dein Stand</h3>
             ${this.standing(table)}
-            <p class="muted small">Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst oder simulierst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 und 28 jedes Jahres).</p>
+            <p class="muted small">Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 und 28 jedes Jahres).</p>
           </section>
           <section class="panel wide"><h3>Nächste Wochen</h3>
             <table class="stats cal"><tbody>${rows}</tbody></table>
           </section>
+          ${this.prizePanel()}
           <section class="panel wide"><h3>Letzte Ergebnisse</h3><ul class="log">${results || '<li class="muted">Noch keine Ergebnisse.</li>'}</ul></section>
         </div>
       </main>`;

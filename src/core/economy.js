@@ -25,7 +25,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const r0 = (x) => Math.round(x);
 
 export function createFinance({ cash = START_CASH } = {}) {
-  return { v: 1, cash, reputation: 5, repBoost: 0, repBase: 5, job: true, sponsors: [], offers: [], nextId: 1, totals: { prize: 0, sponsor: 0, job: 0, spent: 0 }, last: null, log: [] };
+  return { v: 1, cash, reputation: 5, repBoost: 0, repBase: 5, job: true, sponsors: [], offers: [], exhib: [], nextId: 1, totals: { prize: 0, sponsor: 0, job: 0, spent: 0, exhib: 0 }, last: null, log: [] };
 }
 export const finOf = (career) => career.fin ?? createFinance();
 
@@ -141,3 +141,49 @@ export const declineOffer = (fin, offerId) => ({ ...fin, offers: fin.offers.filt
 // ---- Einstellungen ----------------------------------------------------------------------------
 
 export const setJob = (fin, on) => ({ ...fin, job: !!on });
+
+// ---- Exhibitions --------------------------------------------------------------------
+// Einladungen zu Schaukämpfen gegen bekannte Spieler: Antrittsgeld (steigt mit dem Ruf), Siegprämie, kleine Reisekosten,
+// Ruf-Schub. Zählen nicht für die Rangliste. Die Beträge sind Modellwerte (keine öffentlichen Daten gefunden).
+
+export const EXHIB_TRAVEL = 60;
+export const EXHIB_VALID = 4;     // Wochen bis zum Verfall einer Einladung
+export const EXHIB_MAX = 2;       // gleichzeitig offene Einladungen
+/** Antrittsgeld nach Ruf: 100 + 0,15 · Ruf² (Ruf 5 ≈ 100, 50 ≈ 480, 100 ≈ 1600), auf 10 gerundet. */
+export const exhibitionFee = (rep) => Math.round((100 + 0.15 * rep * rep) / 10) * 10;
+
+/**
+ * Verfallene Einladungen entfernen und mit einer Wahrscheinlichkeit von 0,25 + Ruf/200 eine neue erzeugen.
+ * pool: [{ id, name, rank }] bekannte Gegner, bestplatzierte zuerst (ohne den Menschen). Gegner stammen aus den Plätzen 1 … max(16, eigener Rang).
+ */
+export function refreshExhibitions(fin, { week, seed, pool, rank }) {
+  let exhib = (fin.exhib ?? []).filter((o) => o.until > week);
+  if (exhib.length >= EXHIB_MAX || !pool.length) return { ...fin, exhib };
+  const rng = createRng((seed ^ Math.imul(week + 91, 0x9e3779b1) ^ 0x5eed) >>> 0);
+  if (rng.next() >= 0.25 + fin.reputation / 200) return { ...fin, exhib };
+  const cand = pool.filter((p) => p.rank <= Math.max(16, rank) && !exhib.some((o) => o.oppId === p.id));
+  if (!cand.length) return { ...fin, exhib };
+  const opp = cand[rng.int(cand.length)];
+  const fee = exhibitionFee(fin.reputation);
+  const id = `x${week}`;
+  exhib = [...exhib, { id, week, until: week + EXHIB_VALID, oppId: opp.id, oppName: opp.name, oppRank: opp.rank, fee, bonus: Math.round((fee * 0.3) / 10) * 10, travel: EXHIB_TRAVEL, format: 'legs3' }];
+  return { ...fin, exhib };
+}
+
+export const canAffordExhibition = (fin, offer) => fin.cash >= offer.travel;
+
+/** Exhibition gespielt: Antrittsgeld (+ Siegprämie) minus Reise, Ruf-Schub, Einladung entfällt. */
+export function settleExhibition(fin, offerId, { won }) {
+  const o = (fin.exhib ?? []).find((x) => x.id === offerId);
+  if (!o) throw new Error('Einladung nicht mehr verfügbar');
+  const income = o.fee + (won ? o.bonus : 0);
+  const net = income - o.travel;
+  return {
+    ...fin,
+    cash: fin.cash + net,
+    repBoost: fin.repBoost + (won ? 1 : 0.4),
+    exhib: fin.exhib.filter((x) => x.id !== offerId),
+    totals: { ...fin.totals, exhib: (fin.totals.exhib ?? 0) + income, spent: fin.totals.spent + o.travel },
+    log: fin.log,
+  };
+}

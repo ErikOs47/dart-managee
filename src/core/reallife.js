@@ -69,8 +69,9 @@ export function estimate(real, week) {
   let rawTries = 0;
   for (const s of real.sessions) {
     const w = w0(s.week);
-    darts += w * s.darts; points += w * s.points; tries += w * s.tries; hits += w * s.hits;
-    rawDarts += s.darts; rawTries += s.tries;
+    tries += w * s.tries; hits += w * s.hits; rawTries += s.tries;
+    if (s.dblOnly) continue; // reine Doppelübung (Bob's 27): sagt nichts über den Average
+    darts += w * s.darts; points += w * s.points; rawDarts += s.darts;
   }
   // Ohne Daten (Testphase offen): vorläufiger Standardwert; ohne Doppelversuche zählt nur der Average
   const avg = darts > 0 ? (points / darts) * 3 : DEFAULT_AVG;

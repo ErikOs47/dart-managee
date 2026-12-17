@@ -130,7 +130,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 
 | Turnier | Feld | Teilnahme | Format / Besonderheit |
 |---|---|---|---|
-| Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen: first to 3 (Runde 1–2), 4 (Runde 3–4), 5, 6, im Finale 7; Satz = first to 3 Legs; Siegprämie 500 000 € |
+| Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen: first to 3 (Runde 1–2), 4 (Runde 3–4), 5, 6, im Finale 7; Satz = first to 3 Legs; Siegprämie 1 000 000 £ |
 | WM-Qualifikation (Woche 50) | 128 | Rang 33 bis ~160 | 2 Runden, die 32 Sieger fahren zur WM |
 | Grand Slam (Woche 21) | 32 | Rang 1–32 | 8 Gruppen à 4 (first to 5 Legs), dann K.-o. first to 10 / 13 / 16 / 16 Legs |
 | Matchplay-Meisterschaft (Woche 27) | 32 | Rang 1–32 | K.-o. nur Legs: first to 10, 11, 16, 17, 18 |
@@ -139,7 +139,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 | Pro Open (fast wöchentlich) | 128 | Tourkarte (oder Rang ≤ 150) | K.-o., 7 Runden |
 | Q-School (Woche 2 und 28) | 128 | ohne Tourkarte (gelost) | 3 Runden, die 16 Übriggebliebenen erhalten eine Karte für 104 Wochen (bis zu 64 aktiv) |
 | Challenge Cup (gerade Wochen) | 64 | ohne Karte, Rang ≤ 220 | K.-o. |
-| Amateur Open (wöchentlich) | 64 | ohne Karte | K.-o., Sieger 2 000 € |
+| Amateur Open (wöchentlich) | 64 | ohne Karte | K.-o., Sieger 2 000 £ |
 
   Stufen ergeben sich aus dem Rang (Amateur → Nachwuchs → Profi → Premier/Major → WM). Bei Ausfällen rücken KI-Spieler in Rang-Turnieren nach; der Mensch braucht den Rang im Eintrag.
 - **Reales Vorbild (Quellen):** WM-Sätze nach [Sky Sports](https://www.skysports.com/darts/news/12288/13474781/world-darts-championship-2026-dates-format-how-to-watch-and-favourites-who-can-challenge-luke-littler) (ESPN nennt für Runde 3/4 teils andere Werte); Premier League (Liga best of 11, Play-off-Halbfinale best of 19, Finale best of 21) nach [ESPN](https://africa.espn.com/darts/story/_/id/47538578/premier-league-darts-2026-explained-schedule-results-table-how-watch-prize-money-format-venues-dates-more); Grand Slam (Gruppen first to 5, zweite Runde first to 10) nach [AOL](https://www.aol.com/sports/grand-slam-darts-prize-money-163358197.html); Matchplay (10/11/16/17/18 Legs) nach der Ausgabe 2024 laut Wikipedia/ESPN, Jahre weichen ab. **Geschätzt, nicht belegt:** Legs der Grand-Slam-Runden ab Viertelfinale, Pro Open, Premier Open, Challenge Cup, Amateur Open, Q-School. **Entscheidungssatz (WM):** zwei Legs Vorsprung nötig (Quelle: [Dartscorner](https://www.dartscorner.co.uk/blogs/darts-fun/world-darts-championship), `format.js`); angenommen ist Sudden Death bei Gleichstand auf Satzlegs + 2 (bei first to 3: 5:5), der genaue Wert ist nicht belegt. Gilt im Match, im schnellen Modell und im Druckmodell. **Bewusst weggelassen:** Double-in (World Grand Prix).
@@ -162,11 +162,36 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 
 ## 7. Ökonomie (Phase 5, `economy.js`; Trainer, Physio, Ausrüstung und Trainingstage entfielen mit der Entfernung der Eigensimulation)
 
-- **Einnahmen:** Preisgeld je Runde, Sponsoren (Angebot alle 8 Wochen, 6 Wochen gültig; Wochenzahlung (20 + 0,05·Ruf²) ±20 %, Titelbonus, Laufzeit 26/52/104 Wochen, Kündigung bei Ranglistenplatz schlechter als Grenze), Nebenjob (130 €/Woche).
-- **Ausgaben:** Lebenshaltung 120 €/Woche, Startgeld und Reise je Turnierstufe (`EVENT_COSTS`). Startkapital 2000 €.
+### Preisgelder: Recherche und Zuordnung (Pfund)
+
+Nur Webrecherche per Suchmaschine; Wikipedia und pdc.tv waren aus der Umgebung nicht abrufbar, die Werte stammen aus Zeitungs- und Statistikseiten (dartsnews.com, flashscore.com, salarysport.com, skysports.com u. a.). Nicht jede Saison ist gleich; die Quellen widersprechen sich teils bei den unteren Runden. Prüfe wichtige Werte bei der PDC nach.
+
+| Spielturnier | Vorbild (Saison) | Sieger / Finale / HF / VF / L16 / L32 / L64 |
+|---|---|---|
+| Weltmeisterschaft | PDC-WM 2026/27 (Fonds 5 Mio., 128 Spieler) | 1.000.000 / 400.000 / 200.000 / 100.000 / 60.000 / 35.000 / 25.000 (Spiel hat 64 Spieler; L128 = 15.000 gibt es nicht) |
+| Grand Slam | Grand Slam 2025 | 150.000 / 70.000 / 50.000 / 25.000 / 12.500, Gruppenaus 5.000 |
+| Matchplay | World Matchplay 2025 (Fonds 800.000) | 200.000 / 100.000 / 50.000 / 30.000 / 15.000 / 10.000 (L32 nur aus einer Quelle) |
+| Premier Open | World Grand Prix 2025 (Fonds 600.000) | 120.000 / 60.000 / 40.000 / 25.000 / 15.000 / 7.500 |
+| Liga der Besten | Premier League 2025 | 275.000 / 125.000 / 85.000 ×2 / 60.000 für alle übrigen; zählt nicht für die Order of Merit |
+| Pro Open | Players Championship 2026 (Fonds 150.000; 2025: 125.000) | 15.000 / 10.000 / 6.500 / 4.000 / 3.000 / 2.000 / 1.250 |
+| Challenge Cup | Challenge Tour 2026 (Fonds 20.000) | 3.000 / 2.000 / übrige Stufen geschätzt (1.000 / 500 / 250 / 150 / 100) |
+
+Nicht gefunden bzw. Modellwerte: Q-School, WM-Quali, Amateur Open (bleiben wie vorher), Startgelder und Reisekosten (`EVENT_COSTS`), Sponsoren, Exhibition-Beträge. Die UK-Open-Werte (2025: 110.000 / 50.000 / 30.000 / 15.000 / 10.000 / 5.000 / 2.500) liegen vor, das Spiel hat dafür kein Turnier.
+Die Rangliste (24 Monate Preisgeld) zählt alle Turniere außer der Liga. Im echten Sport gibt es getrennte Ranglisten für Challenge und Development Tour und die Q-School zahlt kein Preisgeld; das Spiel vereinfacht das.
+
+**Prüfung der Wirtschaft (Simulation, fester Spieler, jedes Jahr das höchste erlaubte Turnier):** Welt nach 3 Jahren: Rang 1 ≈ 2,3 Mio. in 24 Monaten, Rang 64 ≈ 120.000 (die Quelle nennt für die Players-Championship-Liste „Top 50 über 100.000“, das passt in der Größenordnung). Spielerstärke 40 → Rang ≈ 240, Kasse bleibt um 1.000; 70 → Rang ≈ 110, ≈ 50.000 nach 4 Jahren; 85 → Rang ≈ 36, ≈ 450.000; 95 → Rang 3, ≈ 2,5 Mio. Kosten und Sponsorbeträge blieben unverändert, weil sie nicht belegt sind und sich das Verhältnis zu den echten Preisgeldern als plausibel erwies.
+
+### Exhibitions und Trainingsspiele
+
+- **Exhibitions** (`economy.js`): Je Woche entsteht mit Wahrscheinlichkeit 0,25 + Ruf/200 eine Einladung (höchstens 2 offen, 4 Wochen gültig). Gegner: Spieler der Welt aus den Rängen 1 bis max(16, eigener Rang). Antrittsgeld 100 + 0,15 · Ruf² (Ruf 100 ≈ 1.600), Siegprämie 30 %, Reise 60, Format erster auf 3 Legs. Zählt nicht für die Rangliste, wohl aber für Werte, Chronik und Ruf (+1 Sieg, +0,4 Niederlage). Alle Beträge sind Modellwerte.
+- **Trainingsspiele** (`drills.js`, `ui/drill-ui.js`): Scoring-Runde (20 Aufnahmen, liefert Average) und Bob's 27 (D1–D20, liefert Doppelquote; zählt nicht für den Average). Dazu das Trainingsmatch gegen einen Gegner (früher „Freundschaftsspiel“). Die Doppelquote aus Bob's 27 ist ohne Finish-Druck und weicht von der Matchquote ab; die Schätzung behandelt sie trotzdem wie jede andere Doppelversuche.
+
+
+- **Einnahmen:** Preisgeld je Runde, Sponsoren (Angebot alle 8 Wochen, 6 Wochen gültig; Wochenzahlung (20 + 0,05·Ruf²) ±20 %, Titelbonus, Laufzeit 26/52/104 Wochen, Kündigung bei Ranglistenplatz schlechter als Grenze), Nebenjob (130 £/Woche).
+- **Ausgaben:** Lebenshaltung 120 £/Woche, Startgeld und Reise je Turnierstufe (`EVENT_COSTS`). Startkapital 2000 £.
 - **Pleite = Hindernis, kein Game-Over:** bei negativer Kasse sind bezahlte Turniere gesperrt. Rutscht man ohne Nebenjob ins Minus, geht die Figur automatisch wieder arbeiten (`forcedJob`), sonst gäbe es keinen Weg zurück.
 - **Reputation:** Grundwert aus dem Ranglistenplatz plus abklingender Schub durch Titel; schaltet bessere Sponsorangebote frei.
-- **Messung (Autopilot, 10 Jahre, immer das höchste leistbare Turnier, Sponsoren angenommen):** Kasse am Ende Jahr 1 zwischen 150 und 1900 €, Talent 40: 58 k, Talent 56: 112 k, Talent 79: 384 k nach 10 Jahren. Ohne Nebenjob kurzzeitig 5 Pleitewochen, danach Zwangsjob. Der Frühspiel-Druck stimmt; spätere Kassenstände sind hoch, weil das Preisgeld der Modellwelt großzügig ist (Modellwerte, keine reale Quelle). Nachjustierbar über `EVENT_COSTS`, `LIVING`, Preisgeldtabellen.
+- **Messung:** siehe „Prüfung der Wirtschaft“ oben (die ältere Messung mit simuliertem Training und den alten Preisgeldern ist überholt).
 - **Bewusst nicht umgesetzt:** Exhibitions (im Konzept genannt, aber noch keine Einladungslogik), Spitzen/Tips als Ausrüstungsteil.
 
 ## 7b. Real-Life-Modus (`reallife.js`, `ui/real-ui.js`)
@@ -210,7 +235,8 @@ src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
   history.js    Matchchronik, Rekorde, Bilanz, Verlauf
   saves.js      Spielstände, Export/Import
   reallife.js   Real-Life: Logbuch, Schätzung der Werte, Match mit eingetippten Aufnahmen
-  economy.js    Kasse, Kosten, Sponsoren, Reputation
+  economy.js    Kasse, Kosten, Sponsoren, Reputation, Exhibitions
+  drills.js     Trainingsspiele (Scoring-Runde, Bob's 27)
   tournament.js Turnierformate (K.-o., Gruppen, Liga) als JSON-Zustandsmaschine
   calendar.js   Turnierkalender, Berechtigung, Feldbesetzung
   opponents.js  Gegnerprofile (Phase 1: handgebaut)
