@@ -38,18 +38,31 @@ export const ratingFromAverage = (avg) => interp(AVG_TABLE, avg);
 export const ratingFromDoubles = (pct) => interp(DBL_TABLE, pct);
 
 /** Neues Protokoll aus der Selbsteinschätzung: typischer 3-Dart-Average und Doppelquote (0–1). */
-export function createReal({ avg = 45, dbl = 0.12, week = 0, short = false } = {}) {
-  return { v: REAL_VERSION, start: week, prior: { avg: clamp(avg, 15, 110), dbl: clamp(dbl, 0.02, 0.5) }, sessions: [], short };
+export const TEST_LEGS = 10;
+export const DEFAULT_AVG = 45;
+export const DEFAULT_DBL = 0.12;
+
+/**
+ * Neues Protokoll. Mit `test: true` (Standard im Spiel) gibt es keine Selbsteinschätzung: Die Werte kommen aus der
+ * Testphase (TEST_LEGS Legs ohne Gegner). Mit `avg`/`dbl` startet es dagegen mit einer Selbsteinschätzung (ohne Testphase).
+ */
+export function createReal({ avg, dbl, week = 0, short = false, test = false } = {}) {
+  const prior = test ? null : { avg: clamp(avg ?? DEFAULT_AVG, 15, 110), dbl: clamp(dbl ?? DEFAULT_DBL, 0.02, 0.5) };
+  return { v: REAL_VERSION, start: week, prior, sessions: [], short, ...(test ? { test: { legs: TEST_LEGS, done: false } } : {}) };
 }
+
+/** Testphase noch offen? (Ältere Karrieren ohne Testphase gelten als fertig.) */
+export const needsTest = (real) => !!real?.test && !real.test.done;
+export const finishTest = (real) => (real.test ? { ...real, test: { ...real.test, done: true } } : real);
 
 /** Schätzung aus Selbsteinschätzung + Sitzungen (neuere zählen mehr). */
 export function estimate(real, week) {
   const w0 = (s) => Math.pow(0.5, Math.max(0, week - s) / HALF_LIFE);
-  const wp = w0(real.start);
+  const wp = real.prior ? w0(real.start) : 0;
   let darts = PRIOR_DARTS * wp;
-  let points = (PRIOR_DARTS * wp * real.prior.avg) / 3;
+  let points = real.prior ? (PRIOR_DARTS * wp * real.prior.avg) / 3 : 0;
   let tries = PRIOR_TRIES * wp;
-  let hits = PRIOR_TRIES * wp * real.prior.dbl;
+  let hits = real.prior ? PRIOR_TRIES * wp * real.prior.dbl : 0;
   let rawDarts = 0;
   let rawTries = 0;
   for (const s of real.sessions) {
@@ -57,9 +70,11 @@ export function estimate(real, week) {
     darts += w * s.darts; points += w * s.points; tries += w * s.tries; hits += w * s.hits;
     rawDarts += s.darts; rawTries += s.tries;
   }
-  const avg = (points / darts) * 3;
-  const dbl = hits / tries;
-  return { avg, dbl, scoring: ratingFromAverage(avg), doubles: ratingFromDoubles(dbl), rawDarts, rawTries, sessions: real.sessions.length };
+  // Ohne Daten (Testphase offen): vorläufiger Standardwert; ohne Doppelversuche zählt nur der Average
+  const avg = darts > 0 ? (points / darts) * 3 : DEFAULT_AVG;
+  const dbl = tries > 0 ? hits / tries : DEFAULT_DBL;
+  return {
+    known: darts > 0,  avg, dbl, scoring: ratingFromAverage(avg), doubles: ratingFromDoubles(dbl), rawDarts, rawTries, sessions: real.sessions.length };
 }
 
 /** Wertet eine Eingabe als Übungseinheit: Darts, erzielte Punkte (ohne Doppelversuche mitzählen ist egal), Doppelversuche, -treffer. */
@@ -129,6 +144,14 @@ export const IMPOSSIBLE = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179])
  * Statistik (Average, Doppelquote, 180er) kommt aus denselben Aufnahmen wie im simulierten Match.
  */
 export class RealMatch extends Match {
+  /** `solo: true`: Übung ohne Gegner (Testphase), der Mensch wirft jedes Leg allein. */
+  constructor(opts) {
+    super(opts);
+    this.solo = !!opts.solo;
+  }
+
+  _legStarter() { return this.solo ? 0 : super._legStarter(); }
+
   /** Gültig? Gibt null oder einen Fehlertext zurück. */
   checkVisit(score, { darts = 3 } = {}) {
     if (this.finished) return 'Das Match ist beendet';
@@ -171,7 +194,7 @@ export class RealMatch extends Match {
       this.remaining[p] = 0;
       this._finishLeg(event, p);
     } else {
-      this._startTurn(1 - p);
+      this._startTurn(this.solo ? 0 : 1 - p);
     }
     this.lastEvent = event;
     return event;
@@ -198,11 +221,12 @@ export class RealMatch extends Match {
     return visits;
   }
 
-  toJSON() { return { ...super.toJSON(), real: true }; }
+  toJSON() { return { ...super.toJSON(), real: true, solo: this.solo }; }
 
   static fromJSON(d) {
     const m = Match.fromJSON(d);
     Object.setPrototypeOf(m, RealMatch.prototype);
+    m.solo = !!d.solo;
     return m;
   }
 }
@@ -210,4 +234,7 @@ export class RealMatch extends Match {
 const clampInt = (v, lo, hi) => clamp(Math.floor(Number(v) || 0), lo, hi);
 
 /** Aus beendetem Match: Statistik des Menschen. */
+/** Dummy-Gegner für Übungslegs ohne Gegner (wirft nie). */
+export const GHOST = { id: 'ghost', name: 'Kein Gegner', ratings: { scoring: 50, doubles: 50, consistency: 50, mental: 50, stamina: 50 } };
+
 export const humanStats = (match) => computeStats(match.turns, 2)[0];

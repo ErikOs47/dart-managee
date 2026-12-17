@@ -17,7 +17,7 @@ import {
   gearOf, gearPrefs, gearFeel, gearOffsets, describePart, partPrice, BARREL_WEIGHTS, FLIGHTS, SHAFTS, TIER_NAMES as GEAR_TIERS, FLIGHT_LABELS, SHAFT_LABELS,
 } from '../core/gear.js';
 import { COUNTRIES } from '../core/names.js';
-import { estimate, practiceSession, recordSession, advanceRealWeek } from '../core/reallife.js';
+import { estimate, practiceSession, recordSession, advanceRealWeek, needsTest, TEST_LEGS } from '../core/reallife.js';
 import { esc, fmt1 } from './dom.js';
 
 export const CAREER_KEY = 'darts:career';
@@ -27,7 +27,7 @@ const stars = (v) => '★'.repeat(Math.round(v / 20)) + '☆'.repeat(5 - Math.ro
 const signed = (n, d = 2) => `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d).replace('.', ',')}`;
 
 export class TrainingView {
-  constructor(root, career, { onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onSimWorld }) {
+  constructor(root, career, { onTest, onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onSimWorld }) {
     this.root = root;
     this.c = career;
     this.world = world;     // Welt (Phase 3) oder null
@@ -37,6 +37,7 @@ export class TrainingView {
     this.onSimWorld = onSimWorld;   // (Karriere) → { career, world }: offenes Spiel simulieren
     this.tab = 'training';
     this.rows = 40;
+    this.onTest = onTest;   // Real-Life: startet die Testphase
     this.onSave = onSave;
     this.onExit = onExit;
     this.onPlay = onPlay;
@@ -139,10 +140,11 @@ export class TrainingView {
     const real = this.c.real;
     const e = estimate(real, this.c.week);
     const injuredNote = '';
-    const blocked = !!this.pending();
-    const rows = [['scoring', 'Scoring'], ['doubles', 'Doppel']].map(([a, l]) => `<div class="arow"><span>${l}</span><div class="mbar"><i style="width:${p.ratings[a]}%"></i></div><b>${Math.round(p.ratings[a])}</b><em class="muted">${a === 'scoring' ? `Ø ${fmt1(e.avg)}` : `${Math.round(e.dbl * 100)} %`}</em></div>`).join('')
-      + ['consistency', 'mental', 'stamina'].map((a) => `<div class="arow"><span>${ATTR_LABELS[a]}</span><div class="mbar"><i style="width:${p.ratings[a]}%"></i></div><b>${Math.round(p.ratings[a])}</b><em class="muted">geschätzt</em></div>`).join('');
-    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">W${s.week}</span> ${s.kind === 'match' ? 'Match' : 'Training'}: ${s.darts} Darts, Ø ${fmt1((s.points / s.darts) * 3)}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
+    const blocked = !!this.pending() || needsTest(real);
+    const tested = e.known;
+    const rows = [['scoring', 'Scoring'], ['doubles', 'Doppel']].map(([a, l]) => `<div class="arow"><span>${l}</span><div class="mbar"><i style="width:${tested ? p.ratings[a] : 0}%"></i></div><b>${tested ? Math.round(p.ratings[a]) : '–'}</b><em class="muted">${!tested ? '' : a === 'scoring' ? `Ø ${fmt1(e.avg)}` : `${Math.round(e.dbl * 100)} %`}</em></div>`).join('');
+    const test = needsTest(real);
+    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">W${s.week}</span> ${s.kind === 'match' ? (s.friendly ? 'Freundschaftsspiel' : 'Match') : s.kind === 'test' ? 'Testphase' : 'Training'}: ${s.darts} Darts, Ø ${fmt1((s.points / s.darts) * 3)}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
@@ -150,10 +152,15 @@ export class TrainingView {
           <div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div>
         </header>
         <div class="cgrid">
+          ${test ? `<section class="panel wide pending">
+            <h3>Testphase: ${TEST_LEGS} Legs ohne Gegner</h3>
+            <p>Bevor die Karriere startet, ermittelt die App deinen Average und deine Doppelquote. Du wirfst ${TEST_LEGS} Legs 501 allein am Board und tippst jede Aufnahme ein. Ohne Gegner kommst du in jedem Leg bis zum Finish, so entstehen genug Doppelversuche. Wirf ruhig, wie du im Match werfen würdest. Das Spiel läuft erst danach weiter.</p>
+            <div class="actions"><button class="primary" data-act="test">Testphase starten</button></div>
+          </section>` : ''}
           <section class="panel">
             <h3>Deine Werte (aus echten Würfen)</h3>
             ${rows}
-            <p class="muted small">Scoring und Doppel schätzt die App aus deinen eingetragenen Würfen, gemischt mit deiner Selbsteinschätzung (Ø ${fmt1(real.prior.avg)}, Doppel ${Math.round(real.prior.dbl * 100)} %). Datenbasis: ${e.rawDarts} Darts, ${e.rawTries} Doppelversuche aus ${e.sessions} Sitzungen. Je mehr du einträgst, desto weniger zählt die Selbsteinschätzung; Daten, die älter als ein halbes Jahr sind, zählen nur noch halb. Konstanz, Mental und Ausdauer sind Selbsteinschätzung: sie lassen sich aus Aufnahmen nicht verlässlich messen und wirken nur bei „Simulieren“.</p>
+            <p class="muted small">Scoring ← Average, Doppel ← Doppelquote, geschätzt aus deinen echten Würfen (Datenbasis: ${e.rawDarts} Darts, ${e.rawTries} Doppelversuche aus ${e.sessions} Sitzungen). Neuere Würfe zählen mehr: Daten, die ein halbes Jahr alt sind, zählen nur noch halb. ${real.prior ? `Dazu kommt deine Anfangs-Selbsteinschätzung (Ø ${fmt1(real.prior.avg)}, Doppel ${Math.round(real.prior.dbl * 100)} %) mit geringem Gewicht.` : ''}${e.rawTries && e.rawTries < 60 ? ` Mit nur ${e.rawTries} Doppelversuchen ist die Doppelquote noch ungenau (grob ±5 Prozentpunkte); sie schärft sich mit jedem Match und Training.` : ''}</p>
           </section>
           <section class="panel">
             <h3>Training protokollieren</h3>
@@ -185,7 +192,7 @@ export class TrainingView {
             <div class="slots">
               <label>Gegner<select id="opp">${this.opponents.map((o) => `<option value="${o.id}">${esc(o.name)} · ${esc(o.tier)}</option>`).join('')}</select></label>
               <label>Format<select id="fmt"><option value="legs3">Erster auf 3 Legs</option><option value="legs5" selected>Erster auf 5 Legs</option><option value="sets2">2 Gewinnsätze</option></select></label>
-              <div class="actions" style="align-self:end"><button class="primary" data-act="play">Match starten</button></div>
+              <div class="actions" style="align-self:end"><button class="primary" data-act="play" ${test ? 'disabled' : ''}>Match starten</button></div>
             </div>
           </section>
         </div>
@@ -268,6 +275,7 @@ export class TrainingView {
     else if (act === 'enter') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), e.target.closest('[data-act]').dataset.ev); this.render(); }
     else if (act === 'leave') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), null); this.render(); }
     else if (act === 'log-save') this.saveLog();
+    else if (act === 'test') this.onTest(this.c);
     else if (act === 'short') { this.c = { ...this.c, real: { ...this.c.real, short: !this.c.real.short } }; this.persist(); this.render(); }
     else if (act === 'world-play') this.onPlayWorld(this.c);
     else if (act === 'world-sim') this.simulate();

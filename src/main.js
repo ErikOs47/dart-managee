@@ -9,7 +9,7 @@ import { finOf, settleWeek, canAfford } from './core/economy.js';
 import { applyGear, gearOf } from './core/gear.js';
 import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { createCareer, toMatchPlayer, applyMatchResult } from './core/player.js';
-import { RealMatch, createReal, applyReal, recordSession, matchSession, humanStats, scaleFormat } from './core/reallife.js';
+import { RealMatch, createReal, applyReal, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS } from './core/reallife.js';
 import { RealMatchView, REAL_SAVE_KEY, formatText } from './ui/real-ui.js';
 
 const app = document.getElementById('app');
@@ -98,6 +98,7 @@ function openTraining() {
     world,
     ...ctl,
     onSave: saveCareer,
+    onTest: (c) => startRealTest(c),
     onExit: menu,
     opponents: OPPONENTS,
     onPlay: (oppId, formatId, c) => startCareerMatch(oppId, formatId, c),
@@ -106,14 +107,15 @@ function openTraining() {
 
 // ---- Real-Life: eigene Aufnahmen eintippen, Gegner simuliert ---------------------------------------
 
-function realView(career, { opp, format, meta, match = null, feed = [], onFinished }) {
+function realView(career, { opp, format, meta, match = null, feed = [], onFinished, solo = false }) {
   view?.destroy();
   const me = toMatchPlayer(career.player);
   const s = (Math.random() * 2 ** 31) >>> 0;
   view = new RealMatchView(app, {
+    solo,
     match,
     feed,
-    build: (first) => new RealMatch({ players: [me, opp], format, seed: s, firstThrower: first }),
+    build: (first) => new RealMatch({ players: [me, opp], format, seed: s, firstThrower: first, solo }),
     oppName: opp.name,
     oppInfo: `Ø ${Math.round(((opp.ratings.scoring * 2 + opp.ratings.doubles) / 3))}${opp.tier ? ` · ${opp.tier}` : ''}`,
     formatText: formatText(format),
@@ -121,6 +123,19 @@ function realView(career, { opp, format, meta, match = null, feed = [], onFinish
     onFinished,
     onExit: openTraining,
   });
+}
+
+// Testphase: TEST_LEGS Legs 501 ohne Gegner; liefert die Startwerte (Average, Doppelquote)
+function startRealTest(career) {
+  const format = { setsToWin: 1, legsToWinSet: TEST_LEGS };
+  realView(career, { solo: true, opp: GHOST, format, meta: { test: true, format }, onFinished: finishRealTest });
+}
+
+function finishRealTest(match) {
+  const career = loadCareer();
+  if (!career?.real || !career.real.test || career.real.test.done) return;
+  const next = recordSession(career, { ...matchSession(career.week, humanStats(match)), kind: 'test' });
+  saveCareer({ ...next, real: finishTest(next.real) });
 }
 
 // Freundschaftsspiel: zählt für deine Werte, nicht für die Rangliste
@@ -178,10 +193,11 @@ function resumeReal(saved) {
   if (!career?.real) return menu();
   const m = RealMatch.fromJSON(saved.match);
   const meta = saved.meta ?? {};
-  const opp = meta.world ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
+  const opp = meta.world || meta.test ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
   realView(career, {
     opp: { ...m.players[1], tier: opp.tier }, format: m.format, meta, match: m, feed: saved.feed ?? [],
-    onFinished: (mm) => (meta.world ? finishRealWorld(mm, meta.oppId) : finishRealFriendly(mm, meta.oppId)),
+    solo: !!meta.test,
+    onFinished: (mm) => (meta.test ? finishRealTest(mm) : meta.world ? finishRealWorld(mm, meta.oppId) : finishRealFriendly(mm, meta.oppId)),
   });
 }
 
@@ -290,11 +306,7 @@ function menu() {
         ${career?.real ? '<p class="muted">Deine laufende Karriere ist eine Real-Life-Karriere.</p>' : ''}
         <label>Name<input id="real-name" value="Du" maxlength="24"></label>
         <label>Alter<input id="real-age" type="number" min="14" max="70" value="25"></label>
-        <label>Typischer 3-Dart-Average (Selbsteinschätzung)<input id="real-avg" type="number" min="15" max="110" value="45"></label>
-        <label>Doppelquote in Prozent (Treffer je Doppelversuch)<input id="real-dbl" type="number" min="2" max="50" value="12"></label>
-        <label>Konstanz, Nerven, Ausdauer
-          <select id="real-soft"><option value="35">unterdurchschnittlich</option><option value="50" selected>durchschnittlich</option><option value="65">überdurchschnittlich</option></select></label>
-        <p class="muted small">Die Welt, Turniere und Gegner laufen wie gewohnt; du wirfst deine Matches am echten Board und tippst die Aufnahmen ein.</p>
+        <p class="muted small">Zum Start wirfst du 10 Legs ohne Gegner am echten Board; daraus ermittelt die App deinen Average und deine Doppelquote. Danach laufen Welt, Turniere und Gegner wie gewohnt, du tippst deine Aufnahmen ein.</p>
         <button class="${career?.real ? 'ghost' : 'primary'}" id="real-new">Real-Life-Karriere starten</button>
       </div>
       ${saved ? `<div class="card"><b>Laufendes Match</b><p class="muted">${esc(saved.match.players[0].name)} gegen ${esc(saved.match.players[1].name)}</p><button class="primary" id="resume">Fortsetzen</button></div>` : ''}
@@ -314,10 +326,10 @@ function menu() {
   app.querySelector('#real-new')?.addEventListener('click', () => {
     if (career && !confirm('Die laufende Karriere wird überschrieben. Fortfahren?')) return;
     const num = (id, d) => Number(app.querySelector(id)?.value) || d;
-    const soft = num('#real-soft', 50);
-    const real = createReal({ avg: num('#real-avg', 45), dbl: num('#real-dbl', 12) / 100 });
+    const real = createReal({ test: true });
     const base = createCareer({ name: app.querySelector('#real-name')?.value.trim() || 'Du', seed: (Math.random() * 2 ** 31) >>> 0, archetype: 'normal', age: num('#real-age', 25) });
-    const player = applyReal({ ...base.player, ratings: { ...base.player.ratings, consistency: soft, mental: soft, stamina: soft } }, real, 0);
+    // Nur Scoring und Doppel sind relevant; die übrigen Werte stehen neutral (wirken nur bei „Simulieren“)
+    const player = applyReal({ ...base.player, ratings: { ...base.player.ratings, consistency: 50, mental: 50, stamina: 50 } }, real, 0);
     localStorage.removeItem(WORLD_KEY);
     localStorage.removeItem(REAL_SAVE_KEY);
     saveCareer({ ...base, player, real });

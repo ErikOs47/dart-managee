@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   RealMatch, createReal, estimate, practiceSession, matchSession, addSession, applyReal, advanceRealWeek, scaleFormat,
-  ratingFromAverage, ratingFromDoubles, humanStats, AVG_TABLE, DBL_TABLE,
+  ratingFromAverage, ratingFromDoubles, humanStats, AVG_TABLE, DBL_TABLE, needsTest, finishTest, GHOST, TEST_LEGS,
 } from '../src/core/reallife.js';
 import { OPPONENTS } from '../src/core/opponents.js';
 import { createCareer } from '../src/core/player.js';
@@ -140,5 +140,49 @@ describe('RealMatch', () => {
     for (let i = 0; i < 80 && !m.finished; i++) { m.enterVisit(20); m.runOpponent(); }
     expect(m.finished).toBe(true);
     expect(m.winner).toBe(1);
+  });
+});
+
+describe('Testphase ohne Gegner', () => {
+  const solo = () => new RealMatch({ players: [me, GHOST], format: { setsToWin: 1, legsToWinSet: TEST_LEGS }, seed: 3, solo: true });
+  it('der Mensch bleibt dran, das Match endet nach TEST_LEGS Legs', () => {
+    const m = solo();
+    let legs = 0;
+    for (let i = 0; i < 400 && !m.finished; i++) {
+      expect(m.current).toBe(0);
+      const rest = m.remaining[0];
+      const fin = rest <= 100 && ![163, 166, 169, 172, 173, 175, 176, 178, 179].includes(rest) && m.checkVisit(rest, { darts: 3 }) === null;
+      m.enterVisit(fin ? rest : 60, { darts: 3, doubleTries: fin ? 1 : 0 });
+      if (m.remaining[0] === 501) legs++;
+    }
+    expect(m.finished).toBe(true);
+    expect(m.legs[0]).toBe(TEST_LEGS);
+    expect(m.legResults.every((r) => r.winner === 0)).toBe(true);
+    expect(m.runOpponent()).toEqual([]);
+    const s = humanStats(m);
+    expect(s.legsWon).toBe(TEST_LEGS);
+    expect(s.doubleAttempts).toBeGreaterThanOrEqual(TEST_LEGS);
+    expect(legs).toBe(TEST_LEGS - 1); // das letzte Leg beendet das Match, danach gibt es keinen neuen Start
+  });
+  it('überlebt toJSON/fromJSON', () => {
+    const m = solo();
+    m.enterVisit(100);
+    const c = RealMatch.fromJSON(JSON.parse(JSON.stringify(m.toJSON())));
+    expect(c.solo).toBe(true);
+    c.enterVisit(100);
+    expect(c.current).toBe(0);
+  });
+  it('ohne Selbsteinschätzung: Werte kommen nur aus der Testphase', () => {
+    let r = createReal({ test: true });
+    expect(needsTest(r)).toBe(true);
+    expect(estimate(r, 0).known).toBe(false);
+    expect(r.prior).toBeNull();
+    r = addSession(r, { ...practiceSession(0, { darts: 360, points: 6000, tries: 40, hits: 6 }), kind: 'test' });
+    const e = estimate(r, 0);
+    expect(e.known).toBe(true);
+    expect(e.avg).toBeCloseTo(50, 5);
+    expect(e.dbl).toBeCloseTo(0.15, 5);
+    expect(needsTest(finishTest(r))).toBe(false);
+    expect(needsTest({ prior: { avg: 40, dbl: 0.1 }, sessions: [] })).toBe(false); // ältere Karriere ohne Testphase
   });
 });

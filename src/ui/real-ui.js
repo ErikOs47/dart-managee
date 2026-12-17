@@ -15,8 +15,9 @@ export class RealMatchView {
    * match: laufendes RealMatch oder null (dann wird zuerst gefragt, wer beginnt; `build(first)` erzeugt es).
    * meta wird mit dem Spielstand gespeichert (Rückkehr nach Neuladen).
    */
-  constructor(root, { match = null, build, oppName, oppInfo = '', formatText = '', onExit, onFinished, meta = null, feed = [] }) {
+  constructor(root, { solo = false, match = null, build, oppName, oppInfo = '', formatText = '', onExit, onFinished, meta = null, feed = [] }) {
     this.root = root;
+    this.solo = solo;
     this.m = match;
     this.build = build;
     this.oppName = oppName;
@@ -33,6 +34,7 @@ export class RealMatchView {
     this.onKey = (e) => { if (e.key === 'Enter' && e.target.id === 'score') { e.preventDefault(); this.submit(); } };
     root.addEventListener('click', this.onClick);
     root.addEventListener('keydown', this.onKey);
+    if (solo && !this.m) this.m = this.build(0);
     this.render();
   }
 
@@ -136,35 +138,36 @@ export class RealMatchView {
     const mine = m.current === 0 && !m.finished;
     const f = m.format;
     const legs = `${m.legs[0]} : ${m.legs[1]}`;
-    const setsLine = f.setsToWin > 1 ? `Sätze ${m.sets[0]} : ${m.sets[1]} · Legs ${legs}` : `Legs ${legs}`;
+    const setsLine = this.solo ? `Testphase: Leg ${Math.min(m.legNumber + 1, f.legsToWinSet)} von ${f.legsToWinSet}` : f.setsToWin > 1 ? `Sätze ${m.sets[0]} : ${m.sets[1]} · Legs ${legs}` : `Legs ${legs}`;
     const route = routeText(rest);
     const starter = m._legStarter();
+    const o = (v) => (this.solo ? '' : `<td>${v}</td>`);
     if (m.finished && !this.reported) { this.reported = true; this.save(); this.onFinished?.(m); }
     this.root.innerHTML = `
       <main class="real">
         <header class="chead">
-          <div><h1>Du gegen ${esc(this.oppName)}</h1><span class="muted">${esc(this.formatText)} · ${esc(this.oppInfo)}</span></div>
+          <div><h1>${this.solo ? 'Testphase' : `Du gegen ${esc(this.oppName)}`}</h1><span class="muted">${esc(this.formatText)} · ${esc(this.oppInfo)}</span></div>
           <div class="actions"><button data-act="exit">${m.finished ? 'Weiter' : 'Pausieren'}</button></div>
         </header>
         <div class="rgrid">
           <section class="panel">
             <h3>${setsLine}</h3>
-            <div class="rscores">
-              <div class="rs me ${mine ? 'active' : ''}"><span>Du${starter === 0 ? ' · Anwurf' : ''}</span><b>${rest}</b></div>
-              <div class="rs opp ${mine ? '' : 'active'}"><span>${esc(this.oppName)}${starter === 1 ? ' · Anwurf' : ''}</span><b>${m.remaining[1]}</b></div>
+            <div class="rscores" ${this.solo ? 'style="grid-template-columns:1fr"' : ''}>
+              <div class="rs me ${mine ? 'active' : ''}"><span>Du${!this.solo && starter === 0 ? ' · Anwurf' : ''}</span><b>${rest}</b></div>
+              ${this.solo ? '' : `<div class="rs opp ${mine ? '' : 'active'}"><span>${esc(this.oppName)}${starter === 1 ? ' · Anwurf' : ''}</span><b>${m.remaining[1]}</b></div>`}
             </div>
             ${m.finished ? this.resultBox() : `
               <p class="route">${route ? `Dein Finish: ${esc(route)}` : '&nbsp;'}</p>
               <div class="entry">
                 <label>Deine Aufnahme (Punkte)
                   <input id="score" type="number" inputmode="numeric" min="0" max="180" autocomplete="off" autofocus placeholder="z. B. 60"></label>
-                ${rest <= 170 ? `<label>Darts auf Doppel
-                  <select id="dtries"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>` : ''}
+                <label>Darts auf Doppel (auch Fehlversuche)
+                  <select id="dtries"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
                 <label>Darts bis Finish (nur bei Finish)
                   <select id="darts"><option>3</option><option>2</option><option>1</option></select></label>
               </div>
               <p class="muted small">Gib die Punkte der drei Darts ein. Wirfst du genau den Rest (mit Doppel), ist das Leg gewonnen. Überworfen, Rest 1 oder gar nichts getroffen: „Bust / 0“.</p>
-              ${this.error ? `<p class="bad">${esc(this.error)}</p>` : ''}
+              ${this.error ? `<p class="bad">${esc(this.error)}</p>` : ''}${this.solo ? '<p class="muted small">Ohne Gegner: Du wirfst jedes Leg in Ruhe zu Ende, so kommen sichere Doppelversuche zusammen. Gib bei Doppelversuchen jeden Dart auf ein Doppel an (auch Fehlversuche).</p>' : ''}
               <div class="actions">
                 <button class="primary" data-act="submit" ${mine ? '' : 'disabled'}>Eintragen</button>
                 <button data-act="bust" ${mine ? '' : 'disabled'}>Bust / 0</button>
@@ -178,12 +181,12 @@ export class RealMatchView {
           </section>
           <section class="panel">
             <h3>Statistik</h3>
-            <table class="stats"><thead><tr><th></th><th>Du</th><th>${esc(this.oppName)}</th></tr></thead><tbody>
-              <tr><td>Average</td><td>${fmt1(sMe.avg3)}</td><td>${fmt1(sOpp.avg3)}</td></tr>
-              <tr><td>First 9</td><td>${fmt1(sMe.first9Avg)}</td><td>${fmt1(sOpp.first9Avg)}</td></tr>
-              <tr><td>Doppelquote</td><td>${pct(sMe.checkoutPct)} (${sMe.doubleHits}/${sMe.doubleAttempts})</td><td>${pct(sOpp.checkoutPct)}</td></tr>
-              <tr><td>100+ / 140+ / 180</td><td>${sMe.c100} / ${sMe.c140} / ${sMe.c180}</td><td>${sOpp.c100} / ${sOpp.c140} / ${sOpp.c180}</td></tr>
-              <tr><td>Legs gewonnen</td><td>${sMe.legsWon}</td><td>${sOpp.legsWon}</td></tr>
+            <table class="stats"><thead><tr><th></th><th>Du</th>${this.solo ? '' : `<th>${esc(this.oppName)}</th>`}</tr></thead><tbody>
+              <tr><td>Average</td><td>${fmt1(sMe.avg3)}</td>${o(fmt1(sOpp.avg3))}</tr>
+              <tr><td>First 9</td><td>${fmt1(sMe.first9Avg)}</td>${o(fmt1(sOpp.first9Avg))}</tr>
+              <tr><td>Doppelquote</td><td>${pct(sMe.checkoutPct)} (${sMe.doubleHits}/${sMe.doubleAttempts})</td>${o(pct(sOpp.checkoutPct))}</tr>
+              <tr><td>100+ / 140+ / 180</td><td>${sMe.c100} / ${sMe.c140} / ${sMe.c180}</td>${o(`${sOpp.c100} / ${sOpp.c140} / ${sOpp.c180}`)}</tr>
+              <tr><td>Legs gewonnen</td><td>${sMe.legsWon}</td>${o(sOpp.legsWon)}</tr>
             </tbody></table>
           </section>
         </div>
@@ -206,8 +209,9 @@ export class RealMatchView {
   resultBox() {
     const m = this.m;
     const won = m.winner === 0;
+    if (this.solo) return `<div class="result up"><h3>${m.legs[0]} Legs geschafft</h3><p class="muted small">Die Testphase ist abgeschlossen: deine Startwerte stehen im Logbuch.</p><div class="actions"><button class="primary" data-act="done">Weiter</button></div></div>`;
     return `<div class="result ${won ? 'up' : 'bad'}"><h3>${won ? 'Du gewinnst' : `${esc(this.oppName)} gewinnt`}${m.format.setsToWin > 1 ? ` ${m.sets[0]}:${m.sets[1]} Sätze` : ` ${m.legs[0]}:${m.legs[1]} Legs`}</h3>
-      <p class="muted small">Deine Würfe sind in dein Logbuch eingegangen und verändern deine Werte.</p>
+      <p class="muted small">${this.solo ? 'Die Testphase ist abgeschlossen: deine Startwerte stehen im Logbuch.' : 'Deine Würfe sind in dein Logbuch eingegangen und verändern deine Werte.'}</p>
       <div class="actions"><button class="primary" data-act="done">Weiter</button></div></div>`;
   }
 }
