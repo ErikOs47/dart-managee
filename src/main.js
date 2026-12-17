@@ -130,7 +130,7 @@ function finishRealTest(match) {
   saveCareer({ ...next, real: finishTest(next.real) });
 }
 
-// Freundschaftsspiel: zählt für deine Werte, nicht für die Rangliste
+// Trainingsmatch: zählt für deine Werte, nicht für die Rangliste
 function startRealFriendly(oppId, formatId, career) {
   const opp = OPPONENTS.find((o) => o.id === oppId) ?? OPPONENTS[1];
   const format = scaleFormat(FORMATS[formatId] ?? FORMATS.legs5, career.real.short);

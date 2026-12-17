@@ -135,13 +135,17 @@ function settle(world, week, players, done, { quiet = false } = {}) {
   const cards = { ...world.cards };
   let qualified = world.qualified;
   const nameOf = new Map(players.map((p) => [p.id, p.name]));
+  const winners = [];
+  const earn = { ...(world.earn ?? {}) };
   for (const t of done) {
     if (EVENTS[t.evId]?.ranking !== false) for (const [id, amount] of Object.entries(t.result.prizes)) prizes[id] = (prizes[id] ?? 0) + amount; // Premier League zählt nicht für die Order of Merit
     if (t.evId === 'quali') qualified = t.result.survivors;
     if (t.evId === 'worlds') qualified = [];
     if (t.evId === 'qschool') for (const id of t.result.survivors) cards[id] = week + CARD_WEEKS;
     if (quiet) continue;
+    for (const [id, amount] of Object.entries(t.result.prizes)) earn[id] = (earn[id] ?? 0) + amount; // Karrieregewinn inkl. Premier League
     const winner = t.result.winner;
+    if (winner && t.tier >= 2) winners.push({ w: week, e: t.evId, id: winner, n: nameOf.get(winner) });
     const row = { week, id: t.evId, name: t.name, tier: t.tier, winnerId: winner, winner: winner ? nameOf.get(winner) : null, finalist: t.result.finalist ? nameOf.get(t.result.finalist) : null, count: t.entrants.length };
     if (t.entrants.includes(HUMAN_ID)) row.human = { text: t.exits[HUMAN_ID]?.text ?? 'dabei', prize: t.result.prizes[HUMAN_ID] ?? 0 };
     if (t.result.survivors) row.survivors = t.result.survivors.length;
@@ -151,7 +155,7 @@ function settle(world, week, players, done, { quiet = false } = {}) {
   for (const [id, until] of Object.entries(cards)) if (until <= week) delete cards[id];
   const entries = Object.fromEntries(Object.entries(world.entries ?? {}).filter(([w]) => Number(w) > week));
   const ledger = [...world.ledger, { week, prizes }].filter((e) => e.week > week - RANKING_WEEKS);
-  return { world: { ...world, players, ledger, cards, qualified, entries, session: null, week: week + 1, results: quiet ? world.results : [...world.results, ...results].slice(-RESULTS_KEEP) }, results, news };
+  return { world: { ...world, players, ledger, cards, qualified, entries, session: null, week: week + 1, results: quiet ? world.results : [...world.results, ...results].slice(-RESULTS_KEEP), winners: [...(world.winners ?? []), ...winners], earn: quiet ? world.earn : earn }, results, news };
 }
 
 /** Wahrscheinlichkeit, dass ein Spieler zum Jahreswechsel aufhört. Entscheidend ist, ob er noch mithält

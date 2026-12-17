@@ -8,6 +8,8 @@ import { COUNTRIES } from '../core/names.js';
 import { CATALOG, measureOf } from '../core/drills.js';
 import { estimate, practiceSession, recordSession, advanceRealWeek, needsTest, TEST_LEGS } from '../core/reallife.js';
 import { recordsOf, headToHead, recent, titlesOf, trendOf } from '../core/history.js';
+import { PERIODS, KINDS, select, aggregate, bySeason, delta, seasonOf } from '../core/mystats.js';
+import { winnerEvents, winnersOf, titleTable, earnTable, seasonRace, profile, fieldStats, yearOf } from '../core/worldstats.js';
 import { lineChart } from './chart.js';
 import { esc, fmt1 } from './dom.js';
 
@@ -26,6 +28,12 @@ export class TrainingView {
     this.onDrill = onDrill;           // ('scoring' | 'bobs27', Karriere) → startet ein Trainingsspiel
     this.onPlayWorld = onPlayWorld; // (Karriere) → startet das offene Turnierspiel im Matchbildschirm
     this.tab = 'dashboard';
+    this.period = 'all';   // Meine Karriere: Zeitraum und Art der Matches
+    this.kind = 'all';
+    this.wtab = 'oom';     // Welt: Unterseite, Sortierung, gewähltes Profil, Turnier
+    this.wsort = 'rank';
+    this.profileId = null;
+    this.wev = 'worlds';
     this.rows = 40;
     this.onTest = onTest;   // Real-Life: startet die Testphase
     this.onSave = onSave;
@@ -68,7 +76,7 @@ export class TrainingView {
     const tested = e.known;
     const rows = [['scoring', 'Scoring'], ['doubles', 'Doppel']].map(([a, l]) => `<div class="arow"><span>${l}</span><div class="mbar"><i style="width:${tested ? p.ratings[a] : 0}%"></i></div><b>${tested ? Math.round(p.ratings[a]) : '–'}</b><em class="muted">${!tested ? '' : a === 'scoring' ? `Ø ${fmt1(e.avg)}` : `${Math.round(e.dbl * 100)} %`}</em></div>`).join('');
     const test = needsTest(real);
-    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">W${s.week}</span> ${s.kind === 'match' ? (s.friendly ? 'Freundschaftsspiel' : 'Match') : s.kind === 'test' ? 'Testphase' : s.kind === 'drill' ? s.name : 'Training'}: ${s.darts} Darts${s.dblOnly || s.info ? '' : `, Ø ${fmt1((s.points / s.darts) * 3)}`}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
+    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">W${s.week}</span> ${s.kind === 'match' ? (s.friendly ? 'Trainingsmatch' : 'Match') : s.kind === 'test' ? 'Testphase' : s.kind === 'drill' ? s.name : 'Training'}: ${s.darts} Darts${s.dblOnly || s.info ? '' : `, Ø ${fmt1((s.points / s.darts) * 3)}`}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
@@ -144,6 +152,12 @@ export class TrainingView {
     if (act === 'menu') this.onExit();
     else if (act === 'week') this.advance(1);
     else if (act === 'weeks4') this.advance(4);
+    else if (act.startsWith('period-')) { this.period = act.slice(7); this.render(); }
+    else if (act.startsWith('kind-')) { this.kind = act.slice(5); this.render(); }
+    else if (act.startsWith('wtab-')) { this.wtab = act.slice(5); this.render(); }
+    else if (act.startsWith('wsort-')) { this.wsort = act.slice(6); this.render(); }
+    else if (act === 'player') { this.profileId = e.target.closest('[data-act]').dataset.id; this.wtab = 'players'; this.render(); }
+    else if (act === 'wev') { this.wev = e.target.closest('[data-act]').dataset.ev; this.render(); }
     else if (act === 'tab-dashboard') { this.tab = 'dashboard'; this.render(); }
     else if (act === 'tab-training') { this.tab = 'training'; this.render(); }
     else if (act === 'tab-inbox') { this.tab = 'inbox'; this.render(); }
@@ -176,7 +190,6 @@ export class TrainingView {
         const s = this.onStep(this.c);
         this.world = s.world;
         if (s.career) this.c = s.career;
-        if (s.news?.length) this.c = { ...this.c, news: [...(this.c.news ?? []), ...s.news].slice(-40) };
         if (s.pending) break;
       }
     }
@@ -241,6 +254,7 @@ export class TrainingView {
     const table = w ? rankTable(w.players, w.ledger, w.week, w.cards) : [];
     const me = table.find((r) => r.id === HUMAN_ID);
     const rec = recordsOf(this.c.matches ?? []);
+    const agg = aggregate(select(this.c.matches ?? [], { week: this.c.week, period: 'all' }));
     const appt = this.nextAppointment();
     const inbox = this.inboxCount();
     const items = [
@@ -268,9 +282,9 @@ export class TrainingView {
           ${tile('inbox', 'Posteingang', `<b class="dv">${inbox ? `${inbox} neu` : 'nichts Neues'}</b>${items.slice(0, 3).map((l) => `<span class="small">${esc(l)}</span>`).join('') || '<span class="muted small">Sponsorenangebote und Einladungen erscheinen hier.</span>'}`, { badge: inbox || '' })}
           ${tile('training', 'Meine Werte', `<div class="arow"><span>Scoring</span>${bar(p.ratings.scoring)}<b>${e.known ? Math.round(p.ratings.scoring) : '–'}</b></div><div class="arow"><span>Doppel</span>${bar(p.ratings.doubles)}<b>${e.known ? Math.round(p.ratings.doubles) : '–'}</b></div><span class="muted small">${e.known ? `Ø ${fmt1(e.avg)} · Doppel ${Math.round(e.dbl * 100)} %` : 'Testphase offen'}</span>`)}
           ${tile('training', 'Training', `<b class="dv">${real.sessions.length} ${real.sessions.length === 1 ? 'Sitzung' : 'Sitzungen'}</b><span class="muted small">${lastSess ? `zuletzt: ${esc(lastSess.name ?? 'Training')} (Woche ${lastSess.week})` : 'Noch keine Übung'}</span><span class="small">18 Übungen · Match</span>`)}
-          ${tile('welt', 'Rangliste', me ? `<b class="dv">Platz ${me.rank}</b><span class="small">${eur(me.money)} in 24 Monaten</span><span class="${me.tourCard ? 'up' : 'muted'} small">${me.tourCard ? 'Tourkarte' : 'keine Tourkarte'}</span>` : '<span class="muted small">Keine Welt</span>')}
+          ${tile('historie', 'Meine Karriere', rec.played ? `<b class="dv">${rec.won}–${rec.lost}</b><span class="small">Ø ${agg.avg ? fmt1(agg.avg) : '–'} · Doppel ${agg.dbl === null ? '–' : Math.round(agg.dbl * 100) + ' %'} · ${agg.c180}× 180</span><span class="form">${form}</span>` : '<b class="dv">–</b><span class="muted small">Noch keine Matches</span>')}
+          ${tile('welt', 'Welt', me ? `<b class="dv">Platz ${me.rank}</b><span class="small">${eur(me.money)} in 24 Monaten</span><span class="${me.tourCard ? 'up' : 'muted'} small">${me.tourCard ? 'Tourkarte' : 'keine Tourkarte'}${w.history.length ? ` · Weltmeister: ${esc(w.winners?.filter((x) => x.e === 'worlds').at(-1)?.n ?? '–')}` : ''}</span>` : '<span class="muted small">Keine Welt</span>')}
           ${tile('finanzen', 'Finanzen', `<b class="dv ${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</b><span class="small">${fin.last ? `Letzte Woche ${fin.last.net >= 0 ? '+' : '−'}${eur(Math.abs(fin.last.net))}` : 'noch keine Abrechnung'}</span><span class="muted small">${fin.sponsors.length}/${MAX_SPONSORS} Sponsoren · Ruf ${Math.round(fin.reputation)}</span>`)}
-          ${tile('historie', 'Statistik', rec.played ? `<b class="dv">${rec.won}–${rec.lost}</b><span class="small">Siegquote ${Math.round(rec.winRate * 100)} %${rec.bestAvg ? ` · bester Ø ${fmt1(rec.bestAvg.value)}` : ''}</span><span class="form">${form}</span>` : '<b class="dv">–</b><span class="muted small">Noch keine Matches</span>')}
         </div>
         <p class="muted small" style="margin-top:12px"><label><input type="checkbox" data-act="short" ${real.short ? 'checked' : ''}> Kurzformat: Legs und Sätze halbiert, damit ein Turnierabend machbar bleibt (die Gegner spielen weiter das volle Format).</label></p>
       </main>`;
@@ -281,7 +295,7 @@ export class TrainingView {
     const blocked = !!this.pending() || needsTest(this.c.real);
     const offers = fin.offers.map((o) => `<li><b>${esc(o.name)}</b>: ${eur(o.weekly)} pro Woche, Titelprämie ${eur(o.bonus)}, Bedingung Weltrangliste ≤ ${o.maxRank}, ${o.length} Wochen <span class="muted">(Angebot bis Woche ${o.validUntil})</span><br><button data-act="offer-ok" data-id="${o.id}" ${fin.sponsors.length >= MAX_SPONSORS ? 'disabled' : ''}>Annehmen</button> <button class="ghost" data-act="offer-no" data-id="${o.id}">Ablehnen</button></li>`).join('');
     const ended = fin.last?.ended?.length ? `<li class="bad">Vertrag beendet: ${fin.last.ended.map((e) => `${esc(e.name)} (${esc(e.why)})`).join(', ')}</li>` : '';
-    const news = [...(this.c.news ?? [])].reverse().slice(0, 12).map((n) => `<li><span class="muted">W${n.week}</span> ${esc(n.text)}</li>`).join('');
+    const news = [...(this.world?.news ?? [])].reverse().slice(0, 12).map((n) => `<li><span class="muted">W${n.week}</span> ${esc(n.text)}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead"><div><h1>Posteingang</h1><span class="muted">${esc(this.p.name)} · Woche ${this.c.week}</span></div><div class="actions">${this.tabs()}</div></header>
@@ -302,38 +316,97 @@ export class TrainingView {
     const table = rankTable(w.players, w.ledger, w.week, w.cards);
     const byId = new Map(w.players.map((x) => [x.id, x]));
     const country = (c) => COUNTRIES.find((k) => k.code === c)?.name ?? c;
-    const me = overall(p.ratings);
-    const others = w.players.filter((x) => !x.human);
-    const sRank = strengthRank(others, p.ratings);
-    const cutoff = others.map((x) => overall(x.ratings)).sort((a, b) => b - a)[TOUR_CARDS - 1];
     const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
-    const rows = table.slice(0, this.rows).map((r) => {
-      const x = byId.get(r.id);
-      return `<tr class="${x.human ? 'me' : r.tourCard ? '' : 'muted'}"><td>${r.rank}</td><td>${esc(x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td>${eur(r.money)}</td></tr>`;
-    }).join('');
-    const hist = [...w.history].reverse().slice(0, 8).map((h) => `<li>Jahr ${h.year}: <b>${esc(h.number1.name)}</b> (${eur(h.number1.money)})</li>`).join('');
-    const news = [...w.news].reverse().slice(0, 12).map((n) => `<li><span class="muted">W${n.week}</span> ${esc(n.text)}</li>`).join('');
+    const subs = [['oom', 'Order of Merit'], ['winner', 'Turniersieger'], ['players', 'Spieler'], ['records', 'Rekorde und Jahre']];
+    const nav = subs.map(([id, l]) => `<button class="${this.wtab === id ? 'primary' : ''}" data-act="wtab-${id}">${l}</button>`).join('');
+    const nameLink = (id, name) => (byId.has(id) ? `<button class="link" data-act="player" data-id="${id}">${esc(name)}</button>` : esc(name));
+    const titles = titleTable(w, 9999);
+    const titlesOf = new Map(titles.map((t) => [t.id, t]));
+    let body = '';
+
+    if (this.wtab === 'oom') {
+      const me = overall(p.ratings);
+      const others = w.players.filter((x) => !x.human);
+      const sRank = strengthRank(others, p.ratings);
+      const cutoff = others.map((x) => overall(x.ratings)).sort((a, b) => b - a)[TOUR_CARDS - 1];
+      const rows = table.slice(0, this.rows).map((r) => {
+        const x = byId.get(r.id);
+        return `<tr class="${x.human ? 'me' : r.tourCard ? '' : 'muted'}"><td>${r.rank}</td><td>${nameLink(x.id, x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td class="num">${eur(r.money)}</td></tr>`;
+      }).join('');
+      const race = seasonRace(w, 15).map((r) => `<tr class="${r.id === HUMAN_ID ? 'me' : ''}"><td>${r.rank}</td><td>${nameLink(r.id, r.name)}</td><td class="num">${eur(r.money)}</td></tr>`).join('');
+      body = `
+        <section class="panel wide"><h3>Dein Stand</h3>
+          <p>${esc(p.name)}: Ø <b>${fmt1(me)}</b> · Stärke-Rang <b>${sRank}</b> von ${others.length + 1} · Tourkarten-Grenze (Platz ${TOUR_CARDS} nach Stärke): Ø ${fmt1(cutoff)}${me >= cutoff ? ' <span class="up">→ stark genug für eine Tourkarte</span>' : ''}</p>
+          ${this.standing(table)}
+        </section>
+        <section class="panel wide"><h3>Order of Merit (Preisgeld der letzten 24 Monate)</h3>
+          <div class="tablewrap"><table class="stats ranking"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Preisgeld</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <div class="actions"><button data-act="rows-40" ${this.rows === 40 ? 'disabled' : ''}>Top 40</button><button data-act="rows-128" ${this.rows === 128 ? 'disabled' : ''}>Tourkarten (128)</button><button data-act="rows-9999" ${this.rows === 9999 ? 'disabled' : ''}>Alle</button></div>
+          <p class="muted small">Graue Zeilen haben keine Tourkarte (${RANK_CARDS} Plätze über das Preisgeld, bis zu 64 weitere über die Q-School). Die Premier League zählt nicht.</p>
+        </section>
+        <section class="panel wide"><h3>Rennen der Saison ${yearOf(w.week)} (Preisgeld seit Jahresbeginn)</h3>
+          <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Preisgeld</th></tr></thead><tbody>${race || '<tr><td colspan="3" class="muted">Noch kein Preisgeld in dieser Saison.</td></tr>'}</tbody></table></div></section>`;
+    } else if (this.wtab === 'winner') {
+      const evs = winnerEvents();
+      const sel = evs.find((e) => e.id === this.wev) ?? evs[0];
+      const list = winnersOf(w, sel.id, 80);
+      const chips = evs.map((e) => `<button class="${e.id === sel.id ? 'primary' : ''}" data-act="wev" data-ev="${e.id}">${esc(e.name)}</button>`).join('');
+      const counts = new Map();
+      for (const x of (w.winners ?? []).filter((x) => x.e === sel.id)) counts.set(x.id, { name: x.n, n: (counts.get(x.id)?.n ?? 0) + 1 });
+      const most = [...counts.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 5);
+      body = `
+        <section class="panel wide"><h3>Turniersieger über die Jahre</h3>
+          <div class="chips">${chips}</div>
+          <div class="tablewrap"><table class="stats"><thead><tr><th>Jahr</th><th>Woche</th><th>Sieger</th></tr></thead><tbody>${list.map((x) => `<tr class="${x.id === HUMAN_ID ? 'me' : ''}"><td>${x.year}</td><td>${x.week + 1}</td><td>${nameLink(x.id, x.name)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Noch keine Austragung seit Beginn der Aufzeichnung.</td></tr>'}</tbody></table></div>
+          ${most.length ? `<p class="small"><b>Meiste Siege:</b> ${most.map(([id, v]) => `${nameLink(id, v.name)} (${v.n})`).join(', ')}</p>` : ''}
+          <p class="muted small">Die Aufzeichnung der Sieger beginnt mit dieser Version; Turniere ab Profi-Stufe (Pro Open und höher) werden festgehalten. Amateur Open, Challenge Cup und Q-School nicht.</p></section>`;
+    } else if (this.wtab === 'players') {
+      const sorts = { rank: 'Rang', ovr: 'Stärke', age: 'Alter', titles: 'Titel' };
+      const key = { rank: (r) => r.rank, ovr: (r) => -overall(byId.get(r.id).ratings), age: (r) => byId.get(r.id).age, titles: (r) => -(titlesOf.get(r.id)?.titles ?? 0) }[this.wsort];
+      const sorted = [...table].sort((a, b) => key(a) - key(b) || a.rank - b.rank).slice(0, 50);
+      const rows = sorted.map((r) => {
+        const x = byId.get(r.id);
+        return `<tr class="${x.human ? 'me' : ''}"><td>${r.rank}</td><td>${nameLink(x.id, x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td>${titlesOf.get(x.id)?.titles ?? 0}</td><td class="num">${eur(r.money)}</td></tr>`;
+      }).join('');
+      const pr = this.profileId ? profile(w, this.profileId) : null;
+      const hh = pr ? headToHead(this.c.matches ?? []).find((e) => e.id === pr.player.id) : null;
+      const prof = pr ? `<section class="panel wide"><h3>${esc(pr.player.name)}</h3>
+        <p>${esc(country(pr.player.country))} · ${Math.floor(pr.player.age)} Jahre · Weltrang <b>${pr.rank}</b>${pr.tourCard ? ' · Tourkarte' : ''} · Stärke Ø ${fmt1(pr.ovr)}</p>
+        <p class="small">Preisgeld 24 Monate ${eur(pr.money)} · Karrieregewinn seit Aufzeichnung ${eur(pr.earn)} · Titel ${pr.titles} (davon Majors ${pr.majors})</p>
+        <p class="small muted">${Object.entries(pr.byEvent).map(([e, n]) => `${esc(EVENTS[e]?.name ?? e)} ${n}×`).join(' · ') || 'noch keine Titel'}</p>
+        ${hh ? `<p class="small"><b>Du gegen ${esc(pr.player.name)}:</b> ${hh.won}–${hh.lost}, Legs ${hh.legsFor}:${hh.legsAgainst}</p>` : pr.player.human ? '' : '<p class="muted small">Noch nicht gegeneinander gespielt.</p>'}</section>` : '';
+      body = `${prof}
+        <section class="panel wide"><h3>Spieler</h3>
+          <div class="chips">${Object.entries(sorts).map(([id, l]) => `<button class="${this.wsort === id ? 'primary' : ''}" data-act="wsort-${id}">Nach ${l}</button>`).join('')}</div>
+          <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Titel</th><th>Preisgeld 24 M.</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <p class="muted small">Die ersten 50 nach der gewählten Sortierung. Namen anklicken für das Profil. Stärke Ø = Gesamtwert aus Scoring, Doppel, Konstanz, Mental. Von den KI-Spielern gibt es keine gespielten Averages, weil ihre Spiele ergebnisbasiert gerechnet werden.</p></section>`;
+    } else {
+      const fs = fieldStats(w);
+      const earn = earnTable(w, 15).map((r, i) => `<tr><td>${i + 1}</td><td>${nameLink(r.id, r.name)}</td><td class="num">${eur(r.money)}</td></tr>`).join('');
+      const tt = titles.slice(0, 15).map((t, i) => `<tr><td>${i + 1}</td><td>${nameLink(t.id, t.name)}</td><td>${t.titles}</td><td>${t.majors}</td><td>${t.worlds}</td></tr>`).join('');
+      const hist = [...w.history].reverse().slice(0, 12).map((h) => `<tr><td>${h.year}</td><td>${esc(h.number1.name)}</td><td class="num">${eur(h.number1.money)}</td><td>${esc(w.winners?.find((x) => x.e === 'worlds' && yearOf(x.w) === h.year)?.n ?? '–')}</td></tr>`).join('');
+      const pl = (list) => list.map((x) => `${nameLink(x.id, x.name)} (${Math.floor(x.age)})`).join(', ');
+      const news = [...w.news].reverse().slice(0, 10).map((n) => `<li><span class="muted">W${n.week}</span> ${esc(n.text)}</li>`).join('');
+      body = `
+        <section class="panel wide"><h3>Karrieregewinn (seit Beginn der Aufzeichnung)</h3><div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Preisgeld</th></tr></thead><tbody>${earn || '<tr><td colspan="3" class="muted">Noch nichts.</td></tr>'}</tbody></table></div></section>
+        <section class="panel wide"><h3>Meiste Titel</h3><div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Titel</th><th>Majors</th><th>WM</th></tr></thead><tbody>${tt || '<tr><td colspan="5" class="muted">Noch keine Titel.</td></tr>'}</tbody></table></div><p class="muted small">Zählt Siege ab Pro Open; Majors sind WM, Grand Slam, Matchplay und Liga.</p></section>
+        <section class="panel wide"><h3>Nummer 1 und Weltmeister der Jahre</h3><div class="tablewrap"><table class="stats"><thead><tr><th>Jahr</th><th>Nummer 1</th><th>Preisgeld</th><th>Weltmeister</th></tr></thead><tbody>${hist || '<tr><td colspan="4" class="muted">Erste Jahreswertung nach 52 Wochen.</td></tr>'}</tbody></table></div></section>
+        <section class="panel wide"><h3>Das Feld</h3>
+          <p class="small">${fs.count} aktive Spieler · Durchschnittsalter ${fmt1(fs.meanAge)} · mittlere Stärke Ø ${fmt1(fs.meanOvr)}</p>
+          <p class="small"><b>Stärkste:</b> ${pl(fs.strongest)}</p>
+          <p class="small"><b>Jüngste:</b> ${pl(fs.youngest)}</p>
+          <p class="small"><b>Älteste:</b> ${pl(fs.oldest)}</p>
+          <p class="small"><b>Länder in den Top 128:</b> ${fs.countries.map(([c, n]) => `${esc(country(c))} ${n}`).join(' · ')}</p></section>
+        <section class="panel wide"><h3>Nachrichten</h3><ul class="log">${news || '<li class="muted">Noch nichts passiert.</li>'}</ul></section>`;
+    }
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
-          <div><h1>Welt</h1><span class="muted">Woche ${w.week} · ${w.players.length} aktive Spieler · Rangliste = Preisgeld der letzten 24 Monate</span></div>
+          <div><h1>Welt</h1><span class="muted">Woche ${w.week} · Saison ${yearOf(w.week)} · ${w.players.length} aktive Spieler</span></div>
           <div class="actions">${this.tabs()}</div>
         </header>
-        <div class="cgrid">
-          <section class="panel wide">
-            <h3>Deine Stärke im Vergleich</h3>
-            <p>${esc(p.name)}: Ø <b>${fmt1(me)}</b> · Stärke-Rang <b>${sRank}</b> von ${others.length + 1} · Tourkarten-Grenze (Platz ${TOUR_CARDS} nach Stärke): Ø ${fmt1(cutoff)}${me >= cutoff ? ' <span class="up">→ Du bist stark genug für die Tourkarte.</span>' : ''}</p>
-            ${this.standing(table)}
-          </section>
-          <section class="panel wide">
-            <h3>Weltrangliste</h3>
-            <table class="stats ranking"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Preisgeld 24 Mon.</th></tr></thead><tbody>${rows}</tbody></table>
-            <div class="actions"><button data-act="rows-40" ${this.rows === 40 ? 'disabled' : ''}>Top 40</button><button data-act="rows-128" ${this.rows === 128 ? 'disabled' : ''}>Tourkarten (128)</button><button data-act="rows-9999" ${this.rows > 128 ? 'disabled' : ''}>Alle</button></div>
-            <p class="muted small">Graue Zeilen haben keine Tourkarte (${RANK_CARDS} Plätze über das Preisgeld, bis zu 64 weitere über die Q-School).</p>
-          </section>
-          <section class="panel"><h3>Nachrichten</h3><ul class="log">${news || '<li class="muted">Noch nichts passiert.</li>'}</ul></section>
-          <section class="panel"><h3>Nummer 1 der Jahre</h3><ul class="log">${hist || '<li class="muted">Erste Jahreswertung nach 52 Wochen.</li>'}</ul></section>
-        </div>
+        <div class="chips wnav">${nav}</div>
+        <div class="cgrid">${body}</div>
       </main>`;
   }
 
@@ -379,28 +452,17 @@ export class TrainingView {
     const rec = recordsOf(matches);
     const h2h = headToHead(matches);
     const titles = titlesOf(this.world?.results);
-    const pct = (v) => (v === null ? '–' : `${Math.round(v * 100)} %`);
-    const tile = (label, value, sub = '') => `<div class="tile"><span>${label}</span><b>${value}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
-    const tiles = [
-      tile('Matches', rec.played, `${rec.won} Siege · ${rec.lost} Niederlagen`),
-      tile('Siegquote', pct(rec.winRate)),
-      tile('Serie', rec.streak, `längste ${rec.longestStreak}`),
-      tile('Bester Match-Average', rec.bestAvg ? fmt1(rec.bestAvg.value) : '–', rec.bestAvg ? `Woche ${rec.bestAvg.week} gegen ${esc(rec.bestAvg.name)}` : ''),
-      tile('Höchstes Finish', rec.highestFinish ? rec.highestFinish.value : '–', rec.highestFinish ? `Woche ${rec.highestFinish.week}` : ''),
-      tile('Bestes Leg', rec.bestLeg ? `${rec.bestLeg.value} Darts` : '–', rec.bestLeg ? `Woche ${rec.bestLeg.week}` : ''),
-      tile('180er', rec.total180, rec.most180 ? `meiste in einem Match: ${rec.most180.value}` : ''),
-      tile('Titel', titles.length, titles.length ? esc(titles.at(-1).name) : ''),
-    ].join('');
     const trend = trendOf(this.c.real, matches);
     const avgChart = lineChart({ title: 'Verlauf des geschätzten Averages', minSpan: 12, points: trend.points.map((p) => ({ week: p.week, v: p.avg })), dots: trend.dots.map((d) => ({ week: d.week, v: d.avg, won: d.won, label: `Woche ${d.week}: Ø ${fmt1(d.avg)} (${d.won ? 'Sieg' : 'Niederlage'})` })) });
     const dblChart = lineChart({ title: 'Verlauf der geschätzten Doppelquote', minSpan: 0.1, fmt: (v) => `${(v * 100).toFixed(1).replace('.', ',')} %`, points: trend.points.map((p) => ({ week: p.week, v: p.dbl })) });
     const rows = h2h.slice(0, 12).map((e) => `<tr><td>${esc(e.name)}${e.rival ? ' <span class="tag">Rivale</span>' : ''}</td><td>${e.played}</td><td>${e.won}–${e.lost}</td><td>${e.legsFor}:${e.legsAgainst}</td><td>${e.form}</td></tr>`).join('');
-    const list = recent(matches, 12).map((m) => `<li><span class="muted">W${m.week}</span> <b class="${m.won ? 'up' : 'bad'}">${m.won ? 'S' : 'N'}</b> ${esc(m.name)} ${m.legs[0]}:${m.legs[1]}${m.ev ? ` <span class="muted small">${esc(m.ev)}${m.round ? `, ${esc(m.round)}` : ''}${m.friendly ? ', Freundschaftsspiel' : ''}</span>` : m.friendly ? ' <span class="muted small">Freundschaftsspiel</span>' : ''}${m.avg !== undefined ? ` <span class="muted small">Ø ${fmt1(m.avg)}</span>` : ''}</li>`).join('');
+    const list = recent(matches, 12).map((m) => `<li><span class="muted">W${m.week}</span> <b class="${m.won ? 'up' : 'bad'}">${m.won ? 'S' : 'N'}</b> ${esc(m.name)} ${m.legs[0]}:${m.legs[1]}${m.ev ? ` <span class="muted small">${esc(m.ev)}${m.round ? `, ${esc(m.round)}` : ''}${m.friendly ? ', Trainingsmatch' : ''}</span>` : m.friendly ? ' <span class="muted small">Trainingsmatch</span>' : ''}${m.avg !== undefined ? ` <span class="muted small">Ø ${fmt1(m.avg)}</span>` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
-        <header class="chead"><div><h1>Historie</h1><span class="muted">${esc(this.p.name)} · Woche ${this.c.week}</span></div><div class="actions">${this.tabs()}</div></header>
+        <header class="chead"><div><h1>Meine Karriere</h1><span class="muted">${esc(this.p.name)} · Woche ${this.c.week}</span></div><div class="actions">${this.tabs()}</div></header>
         <div class="cgrid">
-          <section class="panel wide"><h3>Bestwerte</h3><div class="tiles">${tiles}</div>${matches.length ? '' : '<p class="muted small">Noch keine Matches. Jedes Match, das du spielst, landet hier.</p>'}</section>
+          ${this.statsPanel(matches)}
+          ${this.seasonPanel(matches)}
           ${`<section class="panel"><h3>Average (geschätzt)</h3>${avgChart}<p class="muted small">Linie: Schätzwert aus allen Würfen, neuere zählen mehr. ● Sieg, ○ Niederlage: Average im einzelnen Match.</p></section>
           <section class="panel"><h3>Doppelquote (geschätzt)</h3>${dblChart}<p class="muted small">Treffer je Doppelversuch. Mit wenigen Versuchen schwankt der Wert stark.</p></section>`}
           <section class="panel wide"><h3>Bilanz gegen Gegner</h3>
@@ -409,6 +471,47 @@ export class TrainingView {
           ${titles.length ? `<section class="panel wide"><h3>Titel</h3><ul class="log">${titles.slice(-12).reverse().map((t) => `<li><span class="muted">W${t.week}</span> <b>${esc(t.name)}</b>${t.prize ? `, ${eur(t.prize)}` : ''}</li>`).join('')}</ul></section>` : ''}
         </div>
       </main>`;
+  }
+
+  // Kennzahlen für einen Zeitraum und eine Matchart, mit Vergleich zum vorherigen gleich langen Zeitraum
+  statsPanel(matches) {
+    const week = this.c.week;
+    const sel = select(matches, { week, period: this.period, kind: this.kind });
+    const a = aggregate(sel);
+    const comparable = PERIODS.find((x) => x.id === this.period)?.weeks || this.period === 'season';
+    const prev = comparable ? aggregate(select(matches, { week, period: this.period, kind: this.kind, previous: true })) : null;
+    const d = prev ? delta(a, prev) : null;
+    const n1 = (v) => (v === null ? '–' : fmt1(v));
+    const pct = (v) => (v === null ? '–' : `${(v * 100).toFixed(1).replace('.', ',')} %`);
+    const arrow = (v, scale = 1, unit = '') => (v === null || d === null ? '' : `<em class="${v >= 0 ? 'up' : 'bad'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v * scale).toFixed(1).replace('.', ',')}${unit} zum Zeitraum davor</em>`);
+    const t = (label, value, sub = '') => `<div class="tile"><span>${label}</span><b>${value}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
+    const chips = (list, cur, prefix) => list.map((x) => `<button class="${x.id === cur ? 'primary' : ''}" data-act="${prefix}-${x.id}">${x.label}</button>`).join('');
+    const note = a.withThrows < a.matches ? `${a.matches - a.withThrows} Match${a.matches - a.withThrows > 1 ? 'es' : ''} ohne gespeicherte Würfe` : '';
+    const f3note = a.known && a.known < a.withThrows ? `aus ${a.known} von ${a.withThrows} Matches` : '';
+    return `<section class="panel wide"><h3>Meine Statistik</h3>
+      <div class="chips">${chips(PERIODS, this.period, 'period')}</div>
+      <div class="chips">${chips(KINDS, this.kind, 'kind')}</div>
+      <div class="tiles">
+        ${t('Matches', a.matches, `${a.won} Siege · ${a.lost} Niederlagen${a.winRate !== null ? ` · ${Math.round(a.winRate * 100)} %` : ''}`)}
+        ${t('Average', n1(a.avg), arrow(d?.avg))}
+        ${t('Doppelquote', pct(a.dbl), a.tries ? `${a.hits} / ${a.tries}${d?.dbl != null ? ' ' + arrow(d.dbl, 100, ' Pkt.') : ''}` : '')}
+        ${t('180er', a.c180, `140+: ${a.c140} · 100+: ${a.c100}`)}
+        ${t('First 3 Darts Ø', n1(a.first3), `erste Aufnahme je Leg${f3note ? ' · ' + f3note : ''}${arrow(d?.first3)}`)}
+        ${t('First 9 Darts Ø', n1(a.first9), `erste 3 Aufnahmen je Leg${arrow(d?.first9)}`)}
+        ${t('Höchstes Finish', a.highestFinish ?? '–')}
+        ${t('Bestes Leg', a.bestLeg ? `${a.bestLeg} Darts` : '–')}
+        ${t('Legs', `${a.legsFor}:${a.legsAgainst}`, a.legsFor + a.legsAgainst ? `${Math.round((a.legsFor / (a.legsFor + a.legsAgainst)) * 100)} % gewonnen` : '')}
+      </div>
+      ${sel.length ? '' : '<p class="muted small">In diesem Zeitraum gibt es keine Matches.</p>'}
+      <p class="muted small">Die Werte kommen aus den eingetippten Aufnahmen deiner Matches (Turnier, Exhibition, Trainingsmatch), nicht aus Übungen. ${note}${a.matches && !a.known ? ' First 3/First 9 gibt es erst für Matches ab dieser Version.' : ''} Average = Punkte ÷ Darts × 3; First 3 = Mittel der ersten Aufnahme eines Legs, First 9 = Mittel der ersten drei Aufnahmen (Darts × 3).</p></section>`;
+  }
+
+  seasonPanel(matches) {
+    const rows = bySeason(matches, this.kind);
+    if (!rows.length) return '';
+    const n1 = (v) => (v === null ? '–' : fmt1(v));
+    const pct = (v) => (v === null ? '–' : `${Math.round(v * 100)} %`);
+    return `<section class="panel wide"><h3>Saison für Saison</h3><div class="tablewrap"><table class="stats"><thead><tr><th>Saison</th><th>Matches</th><th>S–N</th><th>Ø</th><th>Doppel</th><th>180er</th><th>First 3</th><th>First 9</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.season}</td><td>${r.matches}</td><td>${r.won}–${r.lost}</td><td>${n1(r.avg)}</td><td>${pct(r.dbl)}</td><td>${r.c180}</td><td>${n1(r.first3)}</td><td>${n1(r.first9)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">Eine Saison = 52 Wochen. Es gilt die oben gewählte Matchart.</p></section>`;
   }
 
   standing(table) {

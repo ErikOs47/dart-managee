@@ -223,6 +223,11 @@ Du spielst die Karriere selbst: Matches und Übung am echten Board, die App füh
 - **Export/Import:** Datei `darts-<name>-woche<n>.json` (App-Kennung, Format 1, Karriere, Welt, laufendes Real-Match). Import prüft Kennung, Format und Karriere; eine Welt anderer Version wird verworfen und neu aufgebaut. Alles liegt sonst nur im Browser-Speicher (die App bittet per `navigator.storage.persist()` darum, ihn nicht zu räumen, was der Browser ablehnen darf). Eine Karriere samt Welt ist ~350 KB; bei vollem Speicher meldet die App das, statt still zu verlieren.
 - **Nicht umgesetzt:** Verlauf der Werte im Simulationsmodus (es gibt dort kein gespeichertes Zeitreihen-Log), Jahresstatistiken und Ranglistenverlauf.
 
+## 7d. Meine Karriere und Weltstatistik (`mystats.js`, `worldstats.js`)
+
+- **Meine Karriere** (Kachel auf dem Dashboard): Kennzahlen je Zeitraum (4 Wochen, 13 Wochen, Saison, 52 Wochen, gesamt) und Art (alle, Turnier, Exhibition, Training) mit Vergleich zum vorherigen Zeitraum: Average, Doppelquote, 180er/140+/100+, First-3-Darts-Ø, First-9-Darts-Ø, höchstes Finish, bestes Leg. Grundlage sind die Match-Datensätze (`history.js`, neue Felder `pts, c140, c100, f3p, f3v, f9p, f9d`); ältere Datensätze ohne diese Felder zählen bei First 3/First 9 nicht mit.
+- **Welt** (Kachel): Order of Merit samt Saisonrennen, Turniersieger je Turnier und Jahr, Spielerstatistik mit Profil und Direktvergleich, Rekorde (Karrieregewinn, meiste Titel, Nr. 1 und Weltmeister je Jahr, Feldstatistik, Nachrichten). Die Welt speichert dafür `winners` (ab Pro Open) und `earn` (alle Preisgelder inkl. Liga); die Aufzeichnung beginnt mit dieser Version, ältere Saves starten leer.
+
 ## 8. Technische Architektur
 
 Vanilla-JavaScript (ES-Module), Vite, Vitest. Kein UI-Framework (wie im Schwesterprojekt). Zielplattform: Desktop-Browser, später als PWA.

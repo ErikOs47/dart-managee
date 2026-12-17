@@ -15,7 +15,12 @@ export function makeMatchRecord({ week, opp, name, won, legs, stats = null, ev =
     r.avg = Math.round((stats.points / stats.darts) * 3 * 100) / 100;
     r.tries = stats.doubleAttempts;
     r.hits = stats.doubleHits;
+    r.pts = stats.points;
     r.c180 = stats.c180;
+    r.c140 = stats.c140;
+    r.c100 = stats.c100;
+    r.f3p = stats.first3Points ?? 0; r.f3v = stats.first3Visits ?? 0;   // erste Aufnahme je Leg: Punkte und Anzahl
+    r.f9p = stats.first9Points ?? 0; r.f9d = stats.first9Darts ?? 0;   // erste 9 Darts je Leg: Punkte und Darts
     r.hf = stats.highestFinish;
     r.bl = stats.bestLeg;
   }
