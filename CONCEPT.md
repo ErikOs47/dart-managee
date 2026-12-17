@@ -183,6 +183,14 @@ Du spielst die Karriere selbst: Matches und Übung am echten Board, die App füh
 - **Zeit:** „Woche abschließen“ geht erst, wenn kein Turnierspiel offen ist. Optional Kurzformat (Legs und Sätze halbiert); der Turnierbaum bekommt dann ein Ergebnis im vollen Format (Sieger volles Maß, Verlierer seine echten Legs, höchstens Maß − 1). „Simulieren“ bleibt für Spiele, die du nicht werfen willst.
 - **Grenzen:** Die Eingaben prüft niemand außer dir; Kalibrierung gilt für das Wurfmodell, nicht für reale Statistiken (reale Spieler streuen anders). Die Tabellen sind Modellwerte.
 
+## 7c. Historie, Rekorde, Spielstände (`history.js`, `saves.js`, `ui/chart.js`)
+
+- **Chronik:** Jedes beendete Match (simuliert, Real-Life, Turnier, Freundschaftsspiel) wird in `career.matches` gespeichert (höchstens 1500): Woche, Gegner, Ergebnis in Legs, Turnier/Runde und, wo es Würfe gibt, Average, Darts, Doppelquote, 180er, Finish, Bestleg. Simulierte Spiele über „Simulieren“ haben keine Würfe, zählen also nur für die Bilanz.
+- **Tab „Historie“:** Bestwerte (Siege/Niederlagen, Serie, bester Match-Average, höchstes Finish, bestes Leg, 180er, Titel), im Real-Life-Modus zwei Verlaufsdiagramme (geschätzter Average und Doppelquote über die Wochen, plus Average je Match als Punkte; ● Sieg, ○ Niederlage), Bilanz gegen Gegner (ab 3 Duellen „Rivale“, Form der letzten 5), letzte Matches, Titel. Die Diagramme haben eine Mindestspanne der Achse, damit Rauschen nicht wie ein Trend aussieht. Average-Rekorde zählen erst ab 30 Darts im Match.
+- **Spielstände:** Mehrere Karrieren; die aktive liegt unter den festen Schlüsseln, die anderen als Block `darts:slot:<id>`, Verzeichnis `darts:slots`. Neue Karriere = neuer Spielstand (nichts wird mehr überschrieben); Laden, Umbenennen, Löschen im Menü. Ein Altbestand ohne Verzeichnis wird als erster Spielstand übernommen.
+- **Export/Import:** Datei `darts-<name>-woche<n>.json` (App-Kennung, Format 1, Karriere, Welt, laufendes Real-Match). Import prüft Kennung, Format und Karriere; eine Welt anderer Version wird verworfen und neu aufgebaut. Alles liegt sonst nur im Browser-Speicher (die App bittet per `navigator.storage.persist()` darum, ihn nicht zu räumen, was der Browser ablehnen darf). Eine Karriere samt Welt ist ~350 KB; bei vollem Speicher meldet die App das, statt still zu verlieren.
+- **Nicht umgesetzt:** Verlauf der Werte im Simulationsmodus (es gibt dort kein gespeichertes Zeitreihen-Log), Jahresstatistiken und Ranglistenverlauf.
+
 ## 8. Technische Architektur
 
 Vanilla-JavaScript (ES-Module), Vite, Vitest. Kein UI-Framework (wie im Schwesterprojekt). Zielplattform: Desktop-Browser, später als PWA.
@@ -200,6 +208,8 @@ src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
   stats.js      Statistik aus den Aufnahmen
   sim.js        automatische Simulation
   vision.js     Kamera: Kalibrierung, Entzerrung, Dart-Suche, Tracker
+  history.js    Matchchronik, Rekorde, Bilanz, Verlauf
+  saves.js      Spielstände, Export/Import
   reallife.js   Real-Life: Logbuch, Schätzung der Werte, Match mit eingetippten Aufnahmen
   economy.js    Kasse, Kosten, Sponsoren, Reputation, Personal
   gear.js       Barrel/Flight/Shaft, verborgene Passung

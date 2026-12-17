@@ -9,6 +9,8 @@ import { finOf, settleWeek, canAfford } from './core/economy.js';
 import { applyGear, gearOf } from './core/gear.js';
 import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { createCareer, toMatchPlayer, applyMatchResult } from './core/player.js';
+import { makeMatchRecord, recordMatch } from './core/history.js';
+import { listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, importSlot } from './core/saves.js';
 import { RealMatch, createReal, applyReal, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS } from './core/reallife.js';
 import { RealMatchView, REAL_SAVE_KEY, formatText } from './ui/real-ui.js';
 
@@ -39,10 +41,18 @@ function saveWorld(w) {
   try { localStorage.setItem(WORLD_KEY, JSON.stringify(w)); } catch { /* Speicher voll/gesperrt */ }
 }
 
+// Match in die Chronik der Karriere (Bilanz, Rekorde). stats = Statistikzeile des Menschen oder null (Simulation).
+const logMatch = (career, { opp, won, legs, stats = null, ev = '', round = '', friendly = false }) =>
+  recordMatch(career, makeMatchRecord({ week: career.week, opp: opp.id, name: opp.name, won, legs, stats, ev, round, friendly, real: !!career.real }));
+
+const legCount = (match) => { const l = [0, 0]; for (const r of match.legResults) l[r.winner]++; return l; };
+
 function bookCareerMatch(match, human, opp) {
   const c = loadCareer();
   if (!c) return;
-  saveCareer(applyMatchResult(c, { legsPlayed: match.legResults.length, opponentRatings: opp.ratings, won: match.winner === human }));
+  const l = legCount(match);
+  const booked = applyMatchResult(c, { legsPlayed: match.legResults.length, opponentRatings: opp.ratings, won: match.winner === human });
+  saveCareer(logMatch(booked, { opp, won: match.winner === human, legs: [l[human], l[1 - human]], stats: match.stats[human], friendly: true }));
 }
 
 // Turnierspiele der Welt (Phase 4): Ergebnis in Karriere (Erschöpfung, Erfahrung) und Welt (Turnierbaum) buchen
@@ -71,7 +81,6 @@ function openTraining() {
   const career = loadCareer();
   if (!career) return menu();
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js').catch(() => {});
   let world = loadWorld();
   if (!world) world = createWorld({ seed: career.seed });
   if (!humanOf(world)) world = addHuman(world, career.player, 'DE');
@@ -90,7 +99,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorke
     onSimWorld: (c) => {
       const r = resolveHumanMatch(syncHuman(world, withGear(c)), 'simulate');
       world = r.world; saveWorld(world);
-      const next = bookEconomy(bookWorldResult(c, r.last), world, r);
+      const next = bookEconomy(logMatch(bookWorldResult(c, r.last), { opp: r.last.opponent, won: r.last.won, legs: [r.last.legsMe, r.last.legsOpp], ev: r.last.tournament, round: r.last.round }), world, r);
       saveCareer(next);
       return { career: next, world };
     },
@@ -150,7 +159,9 @@ function startRealFriendly(oppId, formatId, career) {
 function finishRealFriendly(match, oppId) {
   const career = loadCareer();
   if (!career?.real) return;
-  saveCareer(recordSession(career, matchSession(career.week, humanStats(match), { won: match.winner === 0, opp: oppId, friendly: true })));
+  const opp = OPPONENTS.find((o) => o.id === oppId) ?? { id: oppId, name: match.players[1].name };
+  const l = legCount(match);
+  saveCareer(logMatch(recordSession(career, matchSession(career.week, humanStats(match), { won: match.winner === 0, opp: oppId, friendly: true })), { opp, won: match.winner === 0, legs: [l[0], l[1]], stats: humanStats(match), friendly: true }));
 }
 
 function startRealWorld(world, career) {
@@ -183,7 +194,8 @@ function finishRealWorld(match, oppId) {
   });
   saveWorld(r.world);
   const logged = recordSession(career, matchSession(career.week, humanStats(match), { won, opp: oppId }));
-  saveCareer(bookEconomy(bookWorldResult(logged, r.last), r.world, r));
+  const chron = logMatch(bookWorldResult(logged, r.last), { opp: r.last.opponent, won, legs: [legs[0], legs[1]], stats: humanStats(match), ev: r.last.tournament, round: r.last.round });
+  saveCareer(bookEconomy(chron, r.world, r));
 }
 
 function loadRealSaved() {
@@ -194,7 +206,6 @@ function resumeReal(saved) {
   const career = loadCareer();
   if (!career?.real) return menu();
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js').catch(() => {});
   const m = RealMatch.fromJSON(saved.match);
   const meta = saved.meta ?? {};
   const opp = meta.world || meta.test ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
@@ -251,7 +262,8 @@ function finishWorldMatch(match, human, oppId) {
     sets: [match.sets[human], match.sets[1 - human]],
   });
   saveWorld(r.world);
-  saveCareer(bookEconomy(bookWorldResult(career, r.last), r.world, r));
+  const logged = logMatch(bookWorldResult(career, r.last), { opp: r.last.opponent, won, legs: [legs[human], legs[1 - human]], stats: match.stats[human], ev: r.last.tournament, round: r.last.round });
+  saveCareer(bookEconomy(logged, r.world, r));
 }
 
 function loadSaved() {
@@ -289,12 +301,71 @@ function resume(saved) {
   });
 }
 
+// ---- Spielstände im Menü ------------------------------------------------------------------------
+
+function slotsCard(slots) {
+  const rows = slots.map((s) => {
+    const sm = s.summary;
+    const info = sm ? `${sm.real ? 'Real-Life' : 'Simuliert'} · ${sm.age} Jahre · Woche ${sm.week}${sm.testing ? ' · Testphase offen' : ''}` : 'leer';
+    return `<div class="slotrow ${s.active ? 'active' : ''}"><div><b>${esc(s.name)}</b>${s.active ? ' <span class="tag">aktiv</span>' : ''}<br><span class="muted small">${esc(info)}</span></div>
+      <div class="actions">${s.active ? '' : `<button data-slot="open" data-id="${s.id}">Laden</button>`}<button data-slot="rename" data-id="${s.id}">Umbenennen</button><button data-slot="export" data-id="${s.id}">Export</button><button class="ghost" data-slot="delete" data-id="${s.id}">Löschen</button></div></div>`;
+  }).join('');
+  return `<div class="card"><b>Spielstände</b>${rows || '<p class="muted small">Noch keiner. Starte unten eine Karriere.</p>'}
+    <label class="small">Spielstand importieren (Datei aus „Export“)<input id="import-file" type="file" accept=".json,application/json"></label>
+    <p class="muted small">Alles liegt nur im Speicher dieses Browsers. Wenn du Browserdaten löschst oder das Gerät wechselst, ist es weg: exportiere deshalb ab und zu.</p></div>`;
+}
+
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function slotAction(action, id) {
+  try {
+    const cur = listSlots(localStorage).find((x) => x.id === id);
+    if (action === 'open') { activate(localStorage, id); openTraining(); return; }
+    if (action === 'rename') {
+      const name = prompt('Neuer Name', cur?.name ?? '');
+      if (name !== null) renameSlot(localStorage, id, name);
+    } else if (action === 'export') {
+      const slug = (cur?.name ?? 'karriere').toLowerCase().replace(/[^a-z0-9äöüß]+/g, '-').replace(/^-|-$/g, '') || 'karriere';
+      download(`darts-${slug}-woche${cur?.summary?.week ?? 0}.json`, exportSlot(localStorage, id));
+      return;
+    } else if (action === 'delete') {
+      if (!confirm(`„${cur?.name}“ endgültig löschen? Exportiere vorher, wenn du ihn behalten willst.`)) return;
+      deleteSlot(localStorage, id);
+    }
+  } catch (e) { alert(e.message); }
+  menu();
+}
+
+function importFile(file) {
+  if (!file) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const res = importSlot(localStorage, String(r.result), { worldVersion: WORLD_VERSION });
+      alert(res.droppedWorld ? 'Importiert. Die Welt stammt aus einer anderen Version und wird beim Laden neu aufgebaut; Karriere und Werte bleiben erhalten.' : 'Importiert.');
+    } catch (e) { alert(e.message); }
+    menu();
+  };
+  r.onerror = () => alert('Datei konnte nicht gelesen werden.');
+  r.readAsText(file);
+}
+
 function menu() {
   view?.destroy();
   view = null;
   const saved = loadSaved();
   const realSaved = loadRealSaved();
   const career = loadCareer();
+  let slots = [];
+  try { slots = listSlots(localStorage); } catch { /* Speicher gesperrt */ }
   app.innerHTML = `
     <main class="menu">
       <h1>Darts Manager</h1>
@@ -305,6 +376,7 @@ function menu() {
         <label>Talent<select id="career-arch"><option value="random">Zufällig (selten Wunderkind)</option><option value="normal">Normales Talent (Start mit 18)</option><option value="prodigy">Wunderkind (Start mit 17, schon Spitze)</option></select></label>
         <button class="${career ? 'ghost' : 'primary'}" id="career-new">${career ? 'Neue Karriere starten' : 'Karriere starten'}</button>
       </div>
+      ${slotsCard(slots)}
       ${realSaved ? `<div class="card"><b>Laufendes Real-Life-Match</b><p class="muted">gegen ${esc(realSaved.match.players[1].name)}</p><button class="primary" id="resume-real">Fortsetzen</button></div>` : ''}
       <div class="card"><b>Real-Life-Karriere (du wirfst echte Darts)</b>
         ${career?.real ? '<p class="muted">Deine laufende Karriere ist eine Real-Life-Karriere.</p>' : ''}
@@ -328,24 +400,23 @@ function menu() {
   app.querySelector('#career-go')?.addEventListener('click', openTraining);
   app.querySelector('#resume-real')?.addEventListener('click', () => resumeReal(realSaved));
   app.querySelector('#real-new')?.addEventListener('click', () => {
-    if (career && !confirm('Die laufende Karriere wird überschrieben. Fortfahren?')) return;
     const num = (id, d) => Number(app.querySelector(id)?.value) || d;
     const real = createReal({ test: true });
     const base = createCareer({ name: app.querySelector('#real-name')?.value.trim() || 'Du', seed: (Math.random() * 2 ** 31) >>> 0, archetype: 'normal', age: num('#real-age', 25) });
     // Nur Scoring und Doppel sind relevant; die übrigen Werte stehen neutral (wirken nur bei „Simulieren“)
     const player = applyReal({ ...base.player, ratings: { ...base.player.ratings, consistency: 50, mental: 50, stamina: 50 } }, real, 0);
-    localStorage.removeItem(WORLD_KEY);
-    localStorage.removeItem(REAL_SAVE_KEY);
+    try { createSlot(localStorage, base.player.name); } catch (e) { alert(e.message); return; }
     saveCareer({ ...base, player, real });
     openTraining();
   });
   app.querySelector('#career-new')?.addEventListener('click', () => {
-    if (career && !confirm('Die laufende Karriere wird überschrieben. Fortfahren?')) return;
     const name = app.querySelector('#career-name')?.value.trim() || 'Du';
-    localStorage.removeItem(WORLD_KEY); // neue Karriere = neue Welt
+    try { createSlot(localStorage, name); } catch (e) { alert(e.message); return; } // neue Karriere = neuer Spielstand mit neuer Welt
     saveCareer(createCareer({ name, seed: (Math.random() * 2 ** 31) >>> 0, archetype: app.querySelector('#career-arch')?.value ?? 'random' }));
     openTraining();
   });
+  app.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => slotAction(b.dataset.slot, b.dataset.id)));
+  app.querySelector('#import-file')?.addEventListener('change', (e) => importFile(e.target.files?.[0]));
   app.querySelector('#setup').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -354,5 +425,8 @@ function menu() {
 }
 
 menu();
+
+// Browser bitten, den Speicher nicht von selbst zu räumen (Spielstände!)
+navigator.storage?.persist?.().catch(() => {});
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js').catch(() => {});

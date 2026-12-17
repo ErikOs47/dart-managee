@@ -181,3 +181,21 @@ table.cal ul.log li { margin-bottom: 8px; }
   table.cal td { display: block; }
 }
 @supports (padding: max(0px)) { .real, .career { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); } }
+
+/* Historie */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.tile { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; }
+.tile span { color: var(--muted); font-size: 12px; }
+.tile b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.tile em { color: var(--muted); font-size: 11px; font-style: normal; }
+.tag { background: #4a3a14; color: var(--gold); border-radius: 6px; padding: 0 6px; font-size: 11px; }
+.chart { width: 100%; height: auto; display: block; }
+.up { color: var(--accent); }
+.slotrow { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+.slotrow.active { border-color: var(--accent); }
+.slotrow .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.slotrow button { min-height: 36px; padding: 4px 10px; }
+.slotrow { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
+.slotrow.active { border-color: var(--accent); }
+.slotrow .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.slotrow button { min-height: 36px; padding: 4px 10px; }
