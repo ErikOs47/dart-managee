@@ -11,11 +11,11 @@ export const VIEW = 205;
 
 export function boardSvg() {
   const parts = [];
-  parts.push(`<circle r="${R.doubleOut + 28}" fill="#0b0e11"/>`);
+  parts.push(`<circle r="${R.doubleOut + 28}" fill="#0a0912"/>`);
   SEGMENTS.forEach((n, i) => {
     const a1 = i * 18 - 9, a2 = i * 18 + 9, dark = i % 2 === 0;
-    const single = dark ? '#16191d' : '#e9dfc2';
-    const ring = dark ? '#c0392b' : '#1e8a4c';
+    const single = dark ? '#15131f' : '#f1e9cf';
+    const ring = dark ? '#ec2b4f' : '#10b569';
     parts.push(`<path d="${sector(R.outerBull, R.tripleIn, a1, a2)}" fill="${single}"/>`);
     parts.push(`<path d="${sector(R.tripleIn, R.tripleOut, a1, a2)}" fill="${ring}"/>`);
     parts.push(`<path d="${sector(R.tripleOut, R.doubleIn, a1, a2)}" fill="${single}"/>`);
@@ -28,8 +28,8 @@ export function boardSvg() {
   for (const r of [R.outerBull, R.tripleIn, R.tripleOut, R.doubleIn, R.doubleOut]) wires.push(`<circle r="${r}" fill="none" stroke="#9aa3ad" stroke-width="0.7"/>`);
   for (let i = 0; i < 20; i++) { const [x1, y1] = pt(R.outerBull, i * 18 + 9), [x2, y2] = pt(R.doubleOut, i * 18 + 9); wires.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#9aa3ad" stroke-width="0.6"/>`); }
   parts.push(...wires);
-  parts.push(`<circle r="${R.outerBull}" fill="#1e8a4c" stroke="#9aa3ad" stroke-width="0.7"/>`);
-  parts.push(`<circle r="${R.bull}" fill="#c0392b" stroke="#9aa3ad" stroke-width="0.7"/>`);
+  parts.push(`<circle r="${R.outerBull}" fill="#10b569" stroke="#9aa3ad" stroke-width="0.7"/>`);
+  parts.push(`<circle r="${R.bull}" fill="#ec2b4f" stroke="#9aa3ad" stroke-width="0.7"/>`);
   return `<svg id="board" viewBox="${-VIEW} ${-VIEW} ${VIEW * 2} ${VIEW * 2}" role="img" aria-label="Dartscheibe – klicke, um dein Ziel zu wählen">
     ${parts.join('')}
     <g id="layer-prev"></g><g id="layer-aim"></g><g id="layer-darts"></g>
