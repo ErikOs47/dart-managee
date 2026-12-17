@@ -70,6 +70,8 @@ function openTraining() {
   view?.destroy();
   const career = loadCareer();
   if (!career) return menu();
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js').catch(() => {});
   let world = loadWorld();
   if (!world) world = createWorld({ seed: career.seed });
   if (!humanOf(world)) world = addHuman(world, career.player, 'DE');
@@ -191,6 +193,8 @@ function loadRealSaved() {
 function resumeReal(saved) {
   const career = loadCareer();
   if (!career?.real) return menu();
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js').catch(() => {});
   const m = RealMatch.fromJSON(saved.match);
   const meta = saved.meta ?? {};
   const opp = meta.world || meta.test ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
@@ -350,3 +354,5 @@ function menu() {
 }
 
 menu();
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('./sw.js').catch(() => {});

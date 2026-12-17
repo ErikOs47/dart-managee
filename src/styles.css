@@ -158,3 +158,26 @@ table.cal ul.log li { margin-bottom: 8px; }
 .small-board #board { width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: manipulation; }
 .camcanvas { width: 100%; max-width: 440px; display: block; margin: 6px auto; border-radius: 10px; background: #000; touch-action: manipulation; }
 .cam { display: grid; gap: 8px; }
+.pick { text-align: center; font-size: 28px; font-weight: 800; min-height: 40px; color: var(--gold); font-variant-numeric: tabular-nums; }
+
+/* Handy */
+@media (max-width: 700px) {
+  body { font-size: 16px; padding-bottom: env(safe-area-inset-bottom); }
+  button, select { min-height: 44px; }
+  .menu { margin: 2vh auto; padding: 0 12px; }
+  .real, .career { padding: 10px; }
+  .chead { flex-wrap: wrap; gap: 8px; }
+  .chead .actions { flex-wrap: wrap; }
+  .cgrid { grid-template-columns: 1fr !important; }
+  .panel.wide { grid-column: auto !important; }
+  .rs b { font-size: 46px; }
+  .entry input { min-height: 52px; }
+  .small-board { width: min(100%, max(300px, calc(100dvh - 330px))); }
+  .real h1 { font-size: 20px; }
+  .modes button { min-height: 38px; padding: 6px 8px; font-size: 14px; }
+  .rs { padding: 6px 10px; }
+  .rs b { font-size: 38px; }
+  .stats { font-size: 12px; }
+  table.cal td { display: block; }
+}
+@supports (padding: max(0px)) { .real, .career { padding-left: max(10px, env(safe-area-inset-left)); padding-right: max(10px, env(safe-area-inset-right)); } }

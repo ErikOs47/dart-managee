@@ -160,7 +160,7 @@ export class TrainingView {
           <section class="panel">
             <h3>Deine Werte (aus echten Würfen)</h3>
             ${rows}
-            <p class="muted small">Scoring ← Average, Doppel ← Doppelquote, geschätzt aus deinen echten Würfen (Datenbasis: ${e.rawDarts} Darts, ${e.rawTries} Doppelversuche aus ${e.sessions} Sitzungen). Neuere Würfe zählen mehr: Daten, die ein halbes Jahr alt sind, zählen nur noch halb. ${real.prior ? `Dazu kommt deine Anfangs-Selbsteinschätzung (Ø ${fmt1(real.prior.avg)}, Doppel ${Math.round(real.prior.dbl * 100)} %) mit geringem Gewicht.` : ''}${e.rawTries && e.rawTries < 60 ? ` Mit nur ${e.rawTries} Doppelversuchen ist die Doppelquote noch ungenau (grob ±5 Prozentpunkte); sie schärft sich mit jedem Match und Training.` : ''}</p>
+            <p class="muted small">Scoring ← Average, Doppel ← Doppelquote, geschätzt aus deinen echten Würfen (Datenbasis: ${e.rawDarts} Darts, ${e.rawTries} Doppelversuche aus ${e.sessions} ${e.sessions === 1 ? 'Sitzung' : 'Sitzungen'}). Neuere Würfe zählen mehr: Daten, die ein halbes Jahr alt sind, zählen nur noch halb. ${real.prior ? `Dazu kommt deine Anfangs-Selbsteinschätzung (Ø ${fmt1(real.prior.avg)}, Doppel ${Math.round(real.prior.dbl * 100)} %) mit geringem Gewicht.` : ''}${e.rawTries && e.rawTries < 60 ? ` Mit nur ${e.rawTries} Doppelversuchen ist die Doppelquote noch ungenau (grob ±5 Prozentpunkte); sie schärft sich mit jedem Match und Training.` : ''}</p>
           </section>
           <section class="panel">
             <h3>Training protokollieren</h3>

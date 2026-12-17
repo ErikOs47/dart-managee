@@ -3,13 +3,15 @@
 import { RealMatch } from '../core/reallife.js';
 import { checkoutRoute } from '../core/checkout.js';
 import { hitAt } from '../core/board.js';
-import { boardSvg, toBoard } from './board-svg.js';
+import { boardSvg, toBoard, VIEW } from './board-svg.js';
 import { CameraController } from './camera-ui.js';
+import { keepAwake } from './wakelock.js';
 import { esc, fmt1 } from './dom.js';
 
 export const REAL_SAVE_KEY = 'darts:realmatch';
 const UNDO_DEPTH = 24;
 const INPUT_KEY = 'darts:realinput';
+const LIFT = 64; // Pixel, um die der Zielpunkt bei Touch über dem Finger liegt
 
 const routeText = (rest) => (rest <= 170 ? checkoutRoute(rest, 3)?.map((s) => s.label).join(' · ') ?? '' : '');
 const pct = (v) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)} %`);
@@ -31,7 +33,8 @@ export class RealMatchView {
     this.onFinished = onFinished;
     this.meta = meta;
     this.history = [];
-    this.input = (() => { try { return localStorage.getItem(INPUT_KEY) || 'zahl'; } catch { return 'zahl'; } })();
+    this.input = (() => { try { return localStorage.getItem(INPUT_KEY) || 'scheibe'; } catch { return 'zahl'; } })();
+    keepAwake(true);
     this.cam = new CameraController({ onDart: (hit, x, y) => this.dart(hit, x, y) });
     this.error = '';
     this.feed = [...feed]; // Textzeilen der letzten Aufnahmen
@@ -45,6 +48,7 @@ export class RealMatchView {
   }
 
   destroy() {
+    keepAwake(false);
     this.cam.stop();
     this.root.removeEventListener('click', this.onClick);
     this.root.removeEventListener('keydown', this.onKey);
@@ -166,7 +170,7 @@ export class RealMatchView {
   render() {
     if (!this.m) return this.renderStart();
     const m = this.m;
-    const [sMe, sOpp] = m.statsLive;
+    const [sMe, sOpp] = m.stats; // nur abgeschlossene Aufnahmen: eine halbe Aufnahme würde den Average verzerren
     const rest = m.remaining[0];
     const mine = m.current === 0 && !m.finished;
     const f = m.format;
@@ -191,9 +195,9 @@ export class RealMatchView {
             </div>
             ${m.finished ? this.resultBox() : `
               <div class="actions modes">${[['zahl', 'Zahl eintippen'], ['scheibe', 'Scheibe antippen'], ['kamera', 'Kamera']].map(([k, l]) => `<button class="${this.input === k ? 'primary' : ''}" data-act="mode-${k}">${l}</button>`).join('')}</div>
-              <p class="route">${route ? `Dein Finish: ${esc(route)}` : '&nbsp;'}</p>
+              ${route ? `<p class="route">Dein Finish: ${esc(route)}</p>` : ''}
               ${this.input === 'zahl' ? this.entryNumber(rest, mine) : `<p class="small">Aufnahme: <b>${esc(m.turn.darts.map((d) => d.hit.label).join(' · ') || '–')}</b> <span class="muted">(Dart ${Math.min(3, m.turn.darts.length + 1)} von 3)</span></p>
-                ${this.input === 'scheibe' ? `<div class="small-board">${boardSvg()}</div><div class="actions"><button data-act="miss" ${mine ? '' : 'disabled'}>Fehlwurf / Abpraller</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div><p class="muted small">Tippe auf das Feld, in dem dein Dart steckt. Bust, Finish und Doppelversuche erkennt die App selbst.</p>` : `<div id="camhost"></div><div class="actions"><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`}`}
+                ${this.input === 'scheibe' ? `<div id="pick" class="pick">Tippe auf das Feld</div><div class="small-board">${boardSvg()}</div><div class="actions"><button data-act="miss" ${mine ? '' : 'disabled'}>Fehlwurf / Abpraller</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div><p class="muted small">Auf das Feld drücken und halten: das Fadenkreuz liegt über dem Finger, das Feld steht darüber. Ziehen zum Nachkorrigieren, Loslassen zählt den Dart. Bust, Finish und Doppelversuche erkennt die App selbst.</p>` : `<div id="camhost"></div><div class="actions"><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`}`}
               ${this.error ? `<p class="bad">${esc(this.error)}</p>` : ''}
               ${this.solo ? '<p class="muted small">Ohne Gegner: Du wirfst jedes Leg in Ruhe zu Ende, so kommen sichere Doppelversuche zusammen. Zähle jeden Dart auf ein Doppel mit (auch Fehlversuche).</p>' : ''}`}
           </section>
@@ -229,10 +233,36 @@ export class RealMatchView {
       c.setAttribute('cx', d.x); c.setAttribute('cy', d.y); c.setAttribute('r', 3.5); c.setAttribute('fill', '#4cc9f0'); c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 1);
       layer.appendChild(c);
     }
-    svg.addEventListener('click', (e) => {
-      const { x, y } = toBoard(svg, e);
-      this.dart(hitAt(x, y), x, y);
+    // Ziehen und Loslassen: Der Zielpunkt sitzt beim Finger über der Fingerkuppe (sichtbar), das Feld steht groß darüber;
+    // gewertet wird beim Loslassen. So verdeckt der Finger das Ziel nicht, und man kann nachkorrigieren.
+    const label = this.root.querySelector('#pick');
+    const aimLayer = svg.querySelector('#layer-aim');
+    const point = (e) => {
+      const p = toBoard(svg, e);
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') p.y -= LIFT * (2 * VIEW) / svg.getBoundingClientRect().height;
+      return p;
+    };
+    const show = (p) => {
+      const h = hitAt(p.x, p.y);
+      aimLayer.innerHTML = `<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="none" stroke="#f9c74f" stroke-width="1.6"/><path d="M${p.x - 9} ${p.y}H${p.x + 9}M${p.x} ${p.y - 9}V${p.y + 9}" stroke="#f9c74f" stroke-width="1.2"/>`;
+      if (label) label.textContent = h.label === 'MISS' ? 'Fehlwurf' : `${h.label} · ${h.score}`;
+    };
+    let active = null;
+    svg.style.touchAction = 'none';
+    svg.addEventListener('pointerdown', (e) => {
+      if (this.m.current !== 0) return;
+      active = e.pointerId;
+      svg.setPointerCapture(e.pointerId);
+      show(point(e));
     });
+    svg.addEventListener('pointermove', (e) => { if (e.pointerId === active) show(point(e)); });
+    svg.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== active) return;
+      active = null;
+      const p = point(e);
+      this.dart(hitAt(p.x, p.y), p.x, p.y);
+    });
+    svg.addEventListener('pointercancel', () => { active = null; aimLayer.innerHTML = ''; if (label) label.textContent = 'Tippe auf das Feld'; });
   }
 
   entryNumber(rest, mine) {
