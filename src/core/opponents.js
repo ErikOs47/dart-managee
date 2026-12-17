@@ -7,9 +7,3 @@ export const OPPONENTS = [
   { id: 'opp-tour', name: 'Mateo Quintero', tier: 'Tour-Profi', ratings: { scoring: 84, doubles: 78, checkout: 85, consistency: 72, mental: 70, stamina: 70 }, style: { scoringTarget: 20, favDouble: 16, aggression: 0.9 } },
   { id: 'opp-top', name: 'Ewan "Ice" McKenzie', tier: 'Weltspitze', ratings: { scoring: 94, doubles: 90, checkout: 95, consistency: 88, mental: 90, stamina: 80 }, style: { scoringTarget: 20, favDouble: 20, aggression: 1 } },
 ];
-
-export const START_LEVELS = [
-  { id: 'new', label: 'Unbekannter Amateur', ratings: { scoring: 40, doubles: 32, checkout: 35, consistency: 45, mental: 50, stamina: 55 } },
-  { id: 'club', label: 'Vereinsspieler', ratings: { scoring: 60, doubles: 54, checkout: 60, consistency: 60, mental: 55, stamina: 60 } },
-  { id: 'pro', label: 'Tour-Karte (Test)', ratings: { scoring: 82, doubles: 76, checkout: 80, consistency: 72, mental: 68, stamina: 70 } },
-];

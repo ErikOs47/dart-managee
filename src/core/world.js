@@ -9,7 +9,7 @@
 // `resolveHumanMatch` setzt mit seinem Ergebnis fort. Die Woche läuft erst danach weiter.
 import { createRng } from './rng.js';
 import { ATTRS, createPlayer, learningAge, advanceWeek, adaptivePlan, overall, weekRng, makeAging, makeTraits, capOf, cumulativeDecay } from './player.js';
-import { createTournament, runTournament, reportMatch, simulatePending, pendingMatch, seedOrder } from './tournament.js';
+import { createTournament, runTournament, reportMatch, pendingMatch, seedOrder } from './tournament.js';
 import { weekEvents, assignFields, eligibility, EVENTS, CARD_WEEKS, yearWeek, YEAR } from './calendar.js';
 import { COUNTRIES, makeName, pickCountry } from './names.js';
 import { rankTable, RANKING_WEEKS } from './ranking.js';
@@ -135,23 +135,27 @@ function settle(world, week, players, done, { quiet = false } = {}) {
   const cards = { ...world.cards };
   let qualified = world.qualified;
   const nameOf = new Map(players.map((p) => [p.id, p.name]));
+  const winners = [];
+  const earn = { ...(world.earn ?? {}) };
   for (const t of done) {
-    for (const [id, amount] of Object.entries(t.result.prizes)) prizes[id] = (prizes[id] ?? 0) + amount;
+    if (EVENTS[t.evId]?.ranking !== false) for (const [id, amount] of Object.entries(t.result.prizes)) prizes[id] = (prizes[id] ?? 0) + amount; // Premier League zählt nicht für die Order of Merit
     if (t.evId === 'quali') qualified = t.result.survivors;
     if (t.evId === 'worlds') qualified = [];
     if (t.evId === 'qschool') for (const id of t.result.survivors) cards[id] = week + CARD_WEEKS;
     if (quiet) continue;
+    for (const [id, amount] of Object.entries(t.result.prizes)) earn[id] = (earn[id] ?? 0) + amount; // Karrieregewinn inkl. Premier League
     const winner = t.result.winner;
+    if (winner && t.tier >= 2) winners.push({ w: week, e: t.evId, id: winner, n: nameOf.get(winner) });
     const row = { week, id: t.evId, name: t.name, tier: t.tier, winnerId: winner, winner: winner ? nameOf.get(winner) : null, finalist: t.result.finalist ? nameOf.get(t.result.finalist) : null, count: t.entrants.length };
     if (t.entrants.includes(HUMAN_ID)) row.human = { text: t.exits[HUMAN_ID]?.text ?? 'dabei', prize: t.result.prizes[HUMAN_ID] ?? 0 };
-    if (t.evId === 'quali') row.survivors = t.result.survivors.length;
+    if (t.result.survivors) row.survivors = t.result.survivors.length;
     results.push(row);
     if (winner && (t.tier >= 3 || winner === HUMAN_ID)) news.push({ week: week + 1, text: winner === HUMAN_ID ? `Du gewinnst ${t.name}!` : `${nameOf.get(winner)} gewinnt ${t.name}.` });
   }
   for (const [id, until] of Object.entries(cards)) if (until <= week) delete cards[id];
   const entries = Object.fromEntries(Object.entries(world.entries ?? {}).filter(([w]) => Number(w) > week));
   const ledger = [...world.ledger, { week, prizes }].filter((e) => e.week > week - RANKING_WEEKS);
-  return { world: { ...world, players, ledger, cards, qualified, entries, session: null, week: week + 1, results: quiet ? world.results : [...world.results, ...results].slice(-RESULTS_KEEP) }, results, news };
+  return { world: { ...world, players, ledger, cards, qualified, entries, session: null, week: week + 1, results: quiet ? world.results : [...world.results, ...results].slice(-RESULTS_KEEP), winners: [...(world.winners ?? []), ...winners], earn: quiet ? world.earn : earn }, results, news };
 }
 
 /** Wahrscheinlichkeit, dass ein Spieler zum Jahreswechsel aufhört. Entscheidend ist, ob er noch mithält
@@ -244,7 +248,7 @@ export function pendingOf(world) {
 
 /**
  * Setzt die wartende Woche mit dem Ergebnis des Menschen fort. result: { winner: 'me' | Gegner-ID, legs: [meine, gegner], sets?: [meine, gegner] }
- * oder 'simulate' (schnelles Modell). Rückgabe wie stepWorld (pending, wenn in derselben Woche noch ein Spiel ansteht).
+ * (das Match hat der Mensch am Board gespielt). Rückgabe wie stepWorld (pending, wenn in derselben Woche noch ein Spiel ansteht).
  */
 export function resolveHumanMatch(world, result) {
   if (!world.session?.current) throw new Error('Kein offenes Spiel');
@@ -253,14 +257,11 @@ export function resolveHumanMatch(world, result) {
   const byId = new Map(world.players.map((p) => [p.id, p]));
   const get = (id) => byId.get(id);
   const pm = pendingMatch(cur, HUMAN_ID);
-  if (result === 'simulate') simulatePending(cur, get, HUMAN_ID);
-  else {
-    // Ergebnisse sind aus Sicht des Menschen; im Turnier stehen sie in der Reihenfolge a, b
-    const flip = pm.a !== HUMAN_ID;
-    const arr = (v) => (v && flip ? [v[1], v[0]] : v);
-    reportMatch(cur, pm.index, { winner: result.winner, legs: arr(result.legs), sets: arr(result.sets) });
-  }
-  // Ergebnis aus Sicht des Menschen (auch nach „Simulieren“) für Erschöpfung/Erfahrung der Karriere
+  // Ergebnisse sind aus Sicht des Menschen; im Turnier stehen sie in der Reihenfolge a, b
+  const flip = pm.a !== HUMAN_ID;
+  const arr = (v) => (v && flip ? [v[1], v[0]] : v);
+  reportMatch(cur, pm.index, { winner: result.winner, legs: arr(result.legs), sets: arr(result.sets) });
+  // Ergebnis aus Sicht des Menschen für die Chronik der Karriere
   const m = cur.rounds.at(-1).matches[pm.index];
   const mine = pm.a === HUMAN_ID ? m.legs : [m.legs[1], m.legs[0]];
   const oppId = pm.a === HUMAN_ID ? pm.b : pm.a;

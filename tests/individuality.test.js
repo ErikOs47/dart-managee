@@ -3,10 +3,9 @@
 import { describe, it, expect } from 'vitest';
 import { createRng } from '../src/core/rng.js';
 import { throwModel } from '../src/core/throw.js';
-import { applyMatchFatigue, applyMatchExperience } from '../src/core/player.js';
 import {
   ATTRS, createPlayer, advanceWeek, simulateWeeks, overall, trainingBreakdown, injuryChance, TRAINING,
-  NEUTRAL_TRAITS, makeTraits, traitsOf, capOf, learningAge, recommendedPlan, adaptivePlan, toMatchPlayer, createCareer, playWeek,
+  NEUTRAL_TRAITS, makeTraits, traitsOf, capOf, learningAge, adaptivePlan, toMatchPlayer,
 } from '../src/core/player.js';
 import { Match } from '../src/core/match.js';
 import { matchWinProb } from '../src/core/quicksim.js';
@@ -171,15 +170,6 @@ describe('Erholung, Verletzungsanfälligkeit, Ausfalldauer', () => {
     expect(fat(1)).toBeLessThan(fat(0.8));
     expect(fat(0.8)).toBeGreaterThan(30);
   });
-  it('recommendedPlan: Gute Erholer 5 Einheiten, schlechte weniger; Erschöpfungsbilanz ≤ 0; passt für alle Eigenschaften', () => {
-    expect(recommendedPlan(withTraits({ recovery: 1.25 })).filter((a) => a !== 'rest')).toHaveLength(5);
-    expect(recommendedPlan(withTraits({ recovery: 0.8 })).filter((a) => a !== 'rest').length).toBeLessThan(5);
-    for (let s = 1; s <= 60; s++) {
-      const p = createPlayer({ seed: s });
-      const { reports } = simulateWeeks(p, recommendedPlan(p), 104, s);
-      expect(Math.max(...reports.map((r) => r.fatigueAfter))).toBeLessThan(45);
-    }
-  });
   it('Verletzungsanfälligkeit skaliert das Risiko; null unter der Schwelle', () => {
     expect(injuryChance(70, 25, 2)).toBe(0);
     expect(injuryChance(90, 25, 2)).toBeCloseTo(2 * injuryChance(90, 25, 1), 10);
@@ -250,12 +240,6 @@ describe('KI-Plan und Spielstand', () => {
     expect(f(45)).toBe(4);
     expect(f(70)).toBe(2);
   });
-  it('createCareer: individuelle Eigenschaften, empfohlener Plan passt zur Erholung, Eigenschaften überleben JSON', () => {
-    const c = createCareer({ seed: 14 });
-    expect(c.player.traits).toBeTruthy();
-    expect(c.plan).toEqual(recommendedPlan(c.player));
-    expect(JSON.parse(JSON.stringify(playWeek(c).career))).toEqual(playWeek(c).career);
-  });
   it('Karrieren mit demselben Talent verlaufen verschieden (p10–p90 mit 26 Jahren mindestens 7 Punkte auseinander)', () => {
     const vals = [];
     for (let s = 1; s <= 80; s++) {
@@ -294,21 +278,5 @@ describe('Match-Eigenschaften: Druckverhalten, Verschleiß, Lernen', () => {
     const m = new Match({ players: [a, toMatchPlayer(P({}, { id: 'b', name: 'B' }))], format: { setsToWin: 1, legsToWinSet: 3 }, seed: 1 });
     expect(m.contextFor(0).pressureFactor).toBe(1.4);
     expect(m.contextFor(1).pressureFactor).toBe(1);
-  });
-  it('Verschleiß: wer stärker verschleißt, wird im Match müder und danach erschöpfter', () => {
-    const mk = (wear) => new Match({ players: [toMatchPlayer(P({ wear })), toMatchPlayer(P({}, { id: 'b', name: 'B' }))], format: { setsToWin: 1, legsToWinSet: 5 }, seed: 1 });
-    const a = mk(1.3);
-    const b = mk(0.8);
-    a.legNumber = b.legNumber = 8; // lange Matches: der Verschleiß wirkt auf die Müdigkeit
-    expect(a.fatigueFor(0)).toBeGreaterThan(b.fatigueFor(0));
-    expect(a.fatigueFor(0) / b.fatigueFor(0)).toBeCloseTo(1.3 / 0.8, 6);
-    const base = withTraits({});
-    expect(applyMatchFatigue(withTraits({ wear: 1.3 }), 10).fatigue / applyMatchFatigue(base, 10).fatigue).toBeCloseTo(1.3, 10);
-  });
-  it('Lernen: Erfahrung aus Matches skaliert mit der Lernanlage', () => {
-    const opp = { scoring: 70, doubles: 70, consistency: 70, mental: 70 };
-    const gain = (l) => applyMatchExperience(withTraits({ learner: l }), opp, false).experience;
-    expect(gain(1.4) / gain(1)).toBeCloseTo(1.4, 10);
-    expect(gain(0.7) / gain(1)).toBeCloseTo(0.7, 10);
   });
 });

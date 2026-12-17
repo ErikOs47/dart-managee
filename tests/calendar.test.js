@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { createCareer } from '../src/core/player.js';
+import { createRealCareer } from '../src/core/reallife.js';
 import { createWorld, stepWorld, resolveHumanMatch, addHuman, syncHuman, enterEvent, humanCalendar, humanOf, pendingOf, HUMAN_ID } from '../src/core/world.js';
 import { createTournament } from '../src/core/tournament.js';
 import { rankTable } from '../src/core/ranking.js';
 import { weekEvents, assignFields, eligibility, describeFormat, EVENTS, yearWeek, YEAR, RANK_CARDS, CARD_WEEKS } from '../src/core/calendar.js';
 
 const W = createWorld({ seed: 4 });
-const career = createCareer({ seed: 3, archetype: 'normal' });
+const career = createRealCareer({ seed: 3 });
 const WH = addHuman(W, career.player, 'DE');
 const fieldsAt = (world, week) => assignFields({ week, seed: world.seed, table: rankTable(world.players, world.ledger, week, world.cards), players: world.players, humanEntry: world.entries[week] ?? null, qualified: new Set(world.qualified) });
 
@@ -161,12 +161,14 @@ describe('Welt mit Kalender', () => {
     expect(seen.league).toHaveLength(1);
     expect(seen.matchplay).toHaveLength(1);
   });
-  it('Q-School vergibt 8 Karten, zwei Jahre gültig; Karten wirken auf die Rangliste', () => {
-    expect(Object.keys(w.cards).length).toBeGreaterThanOrEqual(8);
+  it('Q-School (2 × pro Jahr) vergibt je 16 Karten, zwei Jahre gültig; Karten wirken auf die Rangliste', () => {
+    expect(seen.qschool).toHaveLength(2);
+    for (const e of seen.qschool) expect(e.survivors).toBe(16);
+    expect(Object.keys(w.cards).length).toBeGreaterThanOrEqual(16);
     for (const until of Object.values(w.cards)) expect(until).toBeLessThanOrEqual(52 + CARD_WEEKS);
     const t = rankTable(w.players, w.ledger, w.week, w.cards);
     expect(t.filter((r) => r.tourCard).length).toBeGreaterThanOrEqual(RANK_CARDS);
-    expect(t.filter((r) => r.tourCard).length).toBeLessThanOrEqual(RANK_CARDS + 16);
+    expect(t.filter((r) => r.tourCard).length).toBeLessThanOrEqual(RANK_CARDS + 64);
   });
   it('WM-Sieger ist ein starker Spieler (Top 30 nach Stärke)', () => {
     const win = w.players.find((p) => p.id === seen.worlds[0].winnerId);
@@ -228,10 +230,14 @@ describe('Mensch in der Welt', () => {
     const ledgerSum = Object.values(r.world.ledger.at(-1).prizes).reduce((a, b) => a + b, 0);
     expect(ledgerSum).toBeGreaterThan(2000);
   });
-  it('Simulieren spielt das Menschenspiel mit dem schnellen Modell', () => {
+  it('Menschenspiele lassen sich Match für Match melden, bis die Woche durch ist', () => {
     let r = stepWorld(enterEvent(WH, 0, 'amateur'));
     let n = 0;
-    while (r.pending && n < 10) { n++; r = resolveHumanMatch(r.world, 'simulate'); }
+    while (r.pending && n < 10) {
+      n++;
+      const pm = pendingOf(r.world);
+      r = resolveHumanMatch(r.world, { winner: pm.opponent.id, legs: [0, pm.fmt.legsToWinSet], sets: pm.fmt.setsToWin > 1 ? [0, pm.fmt.setsToWin] : undefined });
+    }
     expect(r.world.week).toBe(1);
     expect(n).toBeGreaterThanOrEqual(1);
   });

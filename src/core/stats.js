@@ -4,7 +4,8 @@ import { isDoubleAttempt } from './rules.js';
 
 const empty = () => ({
   darts: 0, points: 0, turns: 0,
-  avg3: 0, first9Avg: 0,
+  avg3: 0, first9Avg: 0, first3Avg: 0,
+  first3Points: 0, first3Visits: 0, first9Points: 0, first9Darts: 0, // Rohsummen für Zeiträume: erste Aufnahme und erste 9 Darts je Leg
   c60: 0, c100: 0, c140: 0, c180: 0, // Aufnahmen 60–99, 100–139, 140–179, genau 180
   legsWon: 0, doubleAttempts: 0, doubleHits: 0, checkoutPct: null,
   highestFinish: 0, bestLeg: null, nineDarters: 0,
@@ -36,6 +37,7 @@ export function computeStats(turns, playerCount = 2) {
       first9[t.player].points += t.score;
       first9[t.player].darts += t.darts.length;
     }
+    if (nTurn === 0) { st.first3Points += t.score; st.first3Visits++; }
     if (t.score === 180) st.c180++;
     else if (t.score >= 140) st.c140++;
     else if (t.score >= 100) st.c100++;
@@ -59,6 +61,9 @@ export function computeStats(turns, playerCount = 2) {
   s.forEach((st, i) => {
     st.avg3 = st.darts ? (st.points / st.darts) * 3 : 0;
     st.first9Avg = first9[i].darts ? (first9[i].points / first9[i].darts) * 3 : 0;
+    st.first9Points = first9[i].points;
+    st.first9Darts = first9[i].darts;
+    st.first3Avg = st.first3Visits ? st.first3Points / st.first3Visits : 0;
     st.checkoutPct = st.doubleAttempts ? st.doubleHits / st.doubleAttempts : null;
   });
   return s;

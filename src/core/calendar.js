@@ -7,11 +7,14 @@
 import { createRng } from './rng.js';
 
 export const YEAR = 52;
-export const RANK_CARDS = 112;    // Tourkarten über die Geldrangliste (Rang 1–112) …
-export const CARD_WEEKS = 104;    // … dazu Q-School-Karten, zwei Jahre gültig (bis zu 16 aktiv): zusammen 128
+export const RANK_CARDS = 64;     // Tourkarten über die Geldrangliste (Rang 1–64, wie die Top 64 der PDC-Order-of-Merit) …
+export const CARD_WEEKS = 104;    // … dazu Q-School-Karten, zwei Jahre gültig (2 × 16 je Jahr, bis zu 64 aktiv): zusammen höchstens 128
 export const yearWeek = (week) => ((week % YEAR) + YEAR) % YEAR;
 
-const PRO_FROM_END = [30000, 16000, 10000, 6000, 3500, 2000, 1000, 500];
+// Preisgelder (Pfund) nach den echten PDC-Tabellen, siehe CONCEPT.md Abschnitt 7 (Quellen und Saison je Wert).
+// Zuordnung: WM = PDC-WM 2026/27, Grand Slam = Grand Slam 2025, Matchplay = World Matchplay 2025, Premier Open = World Grand Prix 2025,
+// Pro Open = Players Championship 2026, Liga = Premier League 2025 (zählt nicht für die Order of Merit), Challenge Cup = Challenge Tour 2026.
+const PRO_FROM_END = [15000, 10000, 6500, 4000, 3000, 2000, 1250, 0];
 
 /**
  * Turniervorlagen. pick: 'top' (Bestplatzierte), 'pro' (Kartenbesitzer zuerst), 'draw' (Auslosung),
@@ -19,23 +22,23 @@ const PRO_FROM_END = [30000, 16000, 10000, 6000, 3500, 2000, 1000, 500];
  */
 export const EVENTS = {
   worlds: { id: 'worlds', name: 'Weltmeisterschaft', short: 'WM', tier: 5, kind: 'ko', size: 64, pick: 'worlds', legs: [3], sets: [7, 6, 5, 4, 4, 3], twoClear: true,
-    entry: 'Rang 1–32 oder über die WM-Qualifikation', prizes: { fromEnd: [500000, 200000, 100000, 60000, 35000, 20000, 12000] } },
+    entry: 'Rang 1–32 oder über die WM-Qualifikation', prizes: { fromEnd: [1000000, 400000, 200000, 100000, 60000, 35000, 25000] } },
   grandslam: { id: 'grandslam', name: 'Grand Slam', short: 'GS', tier: 4, kind: 'groups', size: 32, pick: 'top', groupLegs: 5, legs: [16, 16, 13, 10],
-    entry: 'Rang 1–32', prizes: { group: 5000, fromEnd: [100000, 50000, 30000, 20000, 12000] } },
+    entry: 'Rang 1–32', prizes: { group: 5000, fromEnd: [150000, 70000, 50000, 25000, 12500] } },
   league: { id: 'league', name: 'Liga der Besten', short: 'Liga', tier: 4, kind: 'league', size: 8, pick: 'top', leagueLegs: 6, playoff: true, legs: [11, 10],
-    entry: 'Rang 1–8', prizes: { places: [50000, 30000, 20000, 15000, 10000, 8000, 5000, 5000] } },
+    entry: 'Rang 1–8 (zählt nicht für die Order of Merit)', ranking: false, prizes: { places: [275000, 125000, 85000, 85000, 60000, 60000, 60000, 60000] } },
   matchplay: { id: 'matchplay', name: 'Matchplay-Meisterschaft', short: 'Matchplay', tier: 4, kind: 'ko', size: 32, pick: 'top', legs: [18, 17, 16, 11, 10],
-    entry: 'Rang 1–32', prizes: { fromEnd: [150000, 75000, 45000, 30000, 18000, 10000] } },
+    entry: 'Rang 1–32', prizes: { fromEnd: [200000, 100000, 50000, 30000, 15000, 10000] } },
   premier: { id: 'premier', name: 'Premier Open', short: 'Premier', tier: 3, kind: 'ko', size: 32, pick: 'top', legs: [10, 9, 8, 7, 6],
-    entry: 'Rang 1–32', prizes: { fromEnd: [60000, 30000, 18000, 10000, 6000, 3000] } },
+    entry: 'Rang 1–32', prizes: { fromEnd: [120000, 60000, 40000, 25000, 15000, 7500] } },
   quali: { id: 'quali', name: 'WM-Qualifikation', short: 'WM-Quali', tier: 2, kind: 'ko', size: 128, pick: 'top', legs: [6], stopAfter: 2,
     entry: 'Rang 33 bis ca. 160 (nur ohne WM-Platz); die 32 Sieger der zweiten Runde fahren zur WM', prizes: { exit: [0, 1000], survivor: 2000 } },
   pro: { id: 'pro', name: 'Pro Open', short: 'Pro Open', tier: 2, kind: 'ko', size: 128, pick: 'pro', legs: [9, 8, 7, 6, 6, 5, 5],
     entry: 'Tourkarte (oder Rang bis 150)', prizes: { fromEnd: PRO_FROM_END } },
-  qschool: { id: 'qschool', name: 'Q-School', short: 'Q-School', tier: 1, kind: 'ko', size: 128, pick: 'draw', legs: [6, 6, 6, 5, 5], stopAfter: 4,
-    entry: 'ohne Tourkarte; die acht Viertelfinalisten erhalten eine Tourkarte für zwei Jahre', prizes: { exit: [0, 0, 500, 1000], survivor: 2000 } },
+  qschool: { id: 'qschool', name: 'Q-School', short: 'Q-School', tier: 1, kind: 'ko', size: 128, pick: 'draw', legs: [6, 6, 6, 5, 5], stopAfter: 3,
+    entry: 'ohne Tourkarte; die 16 Spieler der Runde der letzten 16 erhalten eine Tourkarte für zwei Jahre', prizes: { exit: [0, 500, 1000], survivor: 2000 } },
   challenge: { id: 'challenge', name: 'Challenge Cup', short: 'Challenge', tier: 1, kind: 'ko', size: 64, pick: 'top', legs: [6, 6, 5, 5, 4, 4],
-    entry: 'ohne Tourkarte, Rang bis 220', prizes: { fromEnd: [6000, 3000, 1500, 800, 400, 200] } },
+    entry: 'ohne Tourkarte, Rang bis 220', prizes: { fromEnd: [3000, 2000, 1000, 500, 250, 150, 100] } },
   amateur: { id: 'amateur', name: 'Amateur Open', short: 'Amateur', tier: 0, kind: 'ko', size: 64, pick: 'draw', legs: [5, 5, 4, 4, 3, 3],
     entry: 'ohne Tourkarte', prizes: { fromEnd: [2000, 1000, 500, 250, 120, 60] } },
 };
@@ -52,7 +55,7 @@ export function weekEvents(week) {
     on.add('amateur');
     if (w % 2 === 0) on.add('challenge');
     if (w !== 49) on.add('pro');
-    if (w === 1) on.add('qschool');
+    if (w === 1 || w === 27) on.add('qschool');
     if (w === 49) on.add('quali');
     if (w === 20) on.add('grandslam');
     if (w === 30) on.add('league');
@@ -156,4 +159,17 @@ export function describeFormat(ev) {
   if (ev.kind === 'league') return `Jeder gegen jeden (${toWin(ev.leagueLegs)} Legs)${ev.playoff ? `, Play-offs der Top 4: Halbfinale ${toWin(ev.legs[1])}, Finale ${toWin(ev.legs[0])} Legs` : ''}`;
   const stop = ev.stopAfter ? `, nur ${ev.stopAfter} Runden` : '';
   return `K.-o.; ${ko(ev.size)}${stop}`;
+}
+
+const KO_LABELS = ['Sieger', 'Finale', 'Halbfinale', 'Viertelfinale', 'Letzte 16', 'Letzte 32', 'Letzte 64', 'Letzte 128'];
+/** Preisgeldtabelle eines Turniers zum Anzeigen: [{ label, amount }], von oben nach unten. */
+export function prizeTable(ev) {
+  const pr = ev.prizes ?? {};
+  const out = [];
+  if (pr.places) pr.places.forEach((a, i) => out.push({ label: `Platz ${i + 1}`, amount: a }));
+  if (pr.fromEnd) pr.fromEnd.forEach((a, i) => out.push({ label: KO_LABELS[i] ?? `Runde ${i}`, amount: a }));
+  if (pr.group) out.push({ label: 'Gruppenphase ausgeschieden', amount: pr.group });
+  if (pr.exit) pr.exit.forEach((a, i) => { if (a) out.push({ label: `Ausgeschieden in Runde ${i + 1}`, amount: a }); });
+  if (pr.survivor) out.push({ label: 'Qualifiziert', amount: pr.survivor });
+  return out;
 }

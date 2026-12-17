@@ -1,6 +1,6 @@
 # Darts Manager – Solo Career: Konzept und Architektur
 
-Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amateur zur Nummer 1 der Welt. Jeden Dart wählt und wirft der Spieler selbst (optional automatisch simuliert). Kein Clubmanagement, kein Mehrspieler.
+Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amateur zur Nummer 1 der Welt. **Real-Life-Karriere:** Du wirfst echte Darts am echten Board und tippst die Ergebnisse ein; die App führt Welt, Turniere, Kalender, Rangliste und Finanzen, die Gegner sind simuliert. Die Simulation des eigenen Spielers (virtuelles Training, Ausrüstung, Trainer/Physio, Ermüdung, virtuelle Matches, „Simulieren“) wurde entfernt; die Abschnitte dazu unten sind Entwurfsgeschichte. Kein Clubmanagement, kein Mehrspieler.
 
 ## 1. Status
 
@@ -9,8 +9,9 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 | **1** | 501-Matchengine, Wurfmodell, KI, Statistik, Speichern, spielbare Oberfläche | **fertig, 64 Tests** |
 | **2** | Spielerentwicklung (Attribute, Training, Erschöpfung, Checkout-Wissen, individuelle Eigenschaften) | **fertig, 195 Tests (mit Phase 3)** |
 | **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig** |
-| **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig, 233 Tests (Reise/Kosten gehören zu Phase 5)** |
-| 5 | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | offen |
+| **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig** |
+| **5** | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | **fertig, 271 Tests (ohne Exhibitions)** |
+| **5b** | Real-Life-Modus: eigene echte Würfe als Quelle der Werte, Matches mit eingetippten Aufnahmen | **fertig** |
 | 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
 | 7 | Feinschliff: Balancing, Onboarding, Mobil, Performance | offen |
 
@@ -105,7 +106,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Pool:** 480 fiktive Spieler aus 14 Länderpools (Silbennamen, einmalig). Start: Alter 16–66, Wert = Potenzial × `careerProgress(Alter)` (bis 34, danach flach) minus bisheriger Abbau nach Alterungsprofil; Auswahleffekt: wer mit 40+ noch spielt, hat meist ein günstiges Profil, ab 45 auch mehr Talent; Spitze Ø ~97, Tourkarten-Grenze (Platz 128) ~71, Median ~63. Normale Talente 10–90; Wunderkinder (Talent 95–100) im Nachwuchs mit 0,4 % je Spieler ≈ eines in 5 Jahren.
 - **Entwicklung:** alle Spieler laufen jede Woche durch dieselbe `advanceWeek`-Logik wie der Mensch (Standardplan), die Welt altert also nach denselben Regeln.
 - **Turniere:** seit Phase 4 nach Kalender (siehe Abschnitt 6); Phase 3 hatte ein einziges Wochenturnier „Pro Open“.
-- **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Tourkarte = Top 112 + Q-School-Karten (zusammen 128). 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
+- **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Tourkarte = Top 64 + Q-School-Karten (zusammen höchstens 128). 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
 - **Jahreswechsel (alle 52 Wochen):** Karriereende hängt am Rang, nicht nur am Alter (`retireChance`): Basis 0,8 % (Top 16), 2 %, 4 %, 16 %, 24 % (ab Platz 257) je Jahr (Tabellenwerte 0,4/1/2/8/12 % mal `RETIRE.scale` = 2), mal (0,3 + 0,12 · (Alter − 33)); unter 33 nie, spätestens mit 70. Wer vorne mithält, spielt weiter (Top-16-Spieler mit 55: ~2 % je Jahr), wer abgehängt ist, hört bald auf. Nachwuchs mit 16–18 füllt auf 480 auf, Nummer 1 des Jahres und Meldungen (Karriereenden der Top 50, Wunderkinder, neue Nummer 1) in `history`/`news`.
 - **Schnelles Modell (`quicksim.js`):** Leg-Gewinnchance aus der Stärkedifferenz (logit, Koeffizienten per Regression gegen die volle Simulation, `scripts/fit-quicksim.js`, R² 0,92), Anwurfvorteil wächst mit dem Niveau, Tagesform wie in der Engine, Matchablauf identisch. Die Regression unterschätzte den Vorteil des Stärkeren systematisch (Messfehler verwässert); Korrektur ×1,2. Test gegen die volle Simulation: Siegchance max. ~5 Prozentpunkte, Matchlänge max. ~4,5 % Abweichung. **Nicht mitkalibriert:** Konstanz (kein messbarer Leg-Effekt) und Checkout-Wissen.
 - **Spielstand:** Welt in `localStorage` (~340 KB), läuft mit jeder Trainingswoche mit. Der Mensch ist seit Phase 4 Weltspieler (`id 'me'`). Welt-Version 2 (ältere Spielstände werden verworfen); mit laufender Turnierwoche kommen bis ~50 KB Sitzung dazu. Rekordlisten und Rivalitäten folgen in Phase 6, hier gibt es nur die Jahres-Nummer-1.
@@ -129,31 +130,112 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 
 | Turnier | Feld | Teilnahme | Format / Besonderheit |
 |---|---|---|---|
-| Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen: first to 3 (Runde 1–2), 4 (Runde 3–4), 5, 6, im Finale 7; Satz = first to 3 Legs; Siegprämie 500 000 € |
+| Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen: first to 3 (Runde 1–2), 4 (Runde 3–4), 5, 6, im Finale 7; Satz = first to 3 Legs; Siegprämie 1 000 000 £ |
 | WM-Qualifikation (Woche 50) | 128 | Rang 33 bis ~160 | 2 Runden, die 32 Sieger fahren zur WM |
 | Grand Slam (Woche 21) | 32 | Rang 1–32 | 8 Gruppen à 4 (first to 5 Legs), dann K.-o. first to 10 / 13 / 16 / 16 Legs |
 | Matchplay-Meisterschaft (Woche 27) | 32 | Rang 1–32 | K.-o. nur Legs: first to 10, 11, 16, 17, 18 |
 | Liga der Besten (Woche 31) | 8 | Rang 1–8 | Liga (first to 6 Legs), Play-offs der Top 4: Halbfinale first to 10, Finale first to 11 |
 | Premier Open (5 × im Jahr) | 32 | Rang 1–32 | K.-o. |
 | Pro Open (fast wöchentlich) | 128 | Tourkarte (oder Rang ≤ 150) | K.-o., 7 Runden |
-| Q-School (Woche 2) | 128 | ohne Tourkarte (gelost) | 4 Runden, die 8 Viertelfinalisten erhalten eine Karte für 104 Wochen |
+| Q-School (Woche 2 und 28) | 128 | ohne Tourkarte (gelost) | 3 Runden, die 16 Übriggebliebenen erhalten eine Karte für 104 Wochen (bis zu 64 aktiv) |
 | Challenge Cup (gerade Wochen) | 64 | ohne Karte, Rang ≤ 220 | K.-o. |
-| Amateur Open (wöchentlich) | 64 | ohne Karte | K.-o., Sieger 2 000 € |
+| Amateur Open (wöchentlich) | 64 | ohne Karte | K.-o., Sieger 2 000 £ |
 
   Stufen ergeben sich aus dem Rang (Amateur → Nachwuchs → Profi → Premier/Major → WM). Bei Ausfällen rücken KI-Spieler in Rang-Turnieren nach; der Mensch braucht den Rang im Eintrag.
 - **Reales Vorbild (Quellen):** WM-Sätze nach [Sky Sports](https://www.skysports.com/darts/news/12288/13474781/world-darts-championship-2026-dates-format-how-to-watch-and-favourites-who-can-challenge-luke-littler) (ESPN nennt für Runde 3/4 teils andere Werte); Premier League (Liga best of 11, Play-off-Halbfinale best of 19, Finale best of 21) nach [ESPN](https://africa.espn.com/darts/story/_/id/47538578/premier-league-darts-2026-explained-schedule-results-table-how-watch-prize-money-format-venues-dates-more); Grand Slam (Gruppen first to 5, zweite Runde first to 10) nach [AOL](https://www.aol.com/sports/grand-slam-darts-prize-money-163358197.html); Matchplay (10/11/16/17/18 Legs) nach der Ausgabe 2024 laut Wikipedia/ESPN, Jahre weichen ab. **Geschätzt, nicht belegt:** Legs der Grand-Slam-Runden ab Viertelfinale, Pro Open, Premier Open, Challenge Cup, Amateur Open, Q-School. **Entscheidungssatz (WM):** zwei Legs Vorsprung nötig (Quelle: [Dartscorner](https://www.dartscorner.co.uk/blogs/darts-fun/world-darts-championship), `format.js`); angenommen ist Sudden Death bei Gleichstand auf Satzlegs + 2 (bei first to 3: 5:5), der genaue Wert ist nicht belegt. Gilt im Match, im schnellen Modell und im Druckmodell. **Bewusst weggelassen:** Double-in (World Grand Prix).
 - **Der Mensch in der Welt:** Weltspieler `me` (`human: true`), von der Welt nicht entwickelt oder pensioniert; die Karriere ist die Quelle der Werte (`syncHuman`). Er startet nur in Turnieren, für die er sich angemeldet hat (`enterEvent`, eine Anmeldung je Woche) und für die er nach Rang/Tourkarte berechtigt und gesund ist (`humanCalendar` liefert den Grund bei Ablehnung).
 - **Ablauf einer Woche:** Training der Karriere → `stepWorld`: KI entwickelt sich, alle Turniere laufen; hat der Mensch ein Spiel, hält die Woche an (`world.session` speichert das laufende Turnier, übersteht Neuladen). `resolveHumanMatch` setzt mit seinem Ergebnis (selbst gespielt im Matchbildschirm oder „Simulieren“) fort, bis zum nächsten Spiel oder Wochenende. Jedes Turnierspiel kostet Frische und gibt Erfahrung wie ein Match.
 - **Oberfläche:** Reiter Kalender (zehn Wochen voraus, Anmelden/Abmelden mit Begründung, letzte Ergebnisse), Panel „Turnierspiel wartet“ im Training, eigene Zeile in der Weltrangliste hervorgehoben.
-- **Bewusst nicht in Phase 4:** Reisezeit und -kosten, Startgelder, Sponsoren (Phase 5). Das schnelle Modell kennt Druck, Verschleiß und Konstanz nicht.
-- **Nicht kalibriert:** Preisgelder und Feldgrößen sind Modellwerte, nicht an reale Turniere angelehnt (außer der WM-Grundstruktur). Q-School-Karten, WM-Qualifikation und die Zahl der Kartenplätze sind vereinfacht.
+- **Bewusst nicht in Phase 4:** Reisezeit und -kosten, Startgelder, Sponsoren (kamen in Phase 5). Das schnelle Modell kennt Druck, Verschleiß und Frische seit der Nachkalibrierung (siehe unten), Konstanz wirkt nur über die Tagesform.
+- **Nicht kalibriert:** Preisgelder und Feldgrößen sind Modellwerte, nicht an reale Turniere angelehnt (außer der WM-Grundstruktur; eine Suche fand zu Players-Championship- und WM-Preisgeld keine belastbare Quelle). Die Kartenlogik ist angelehnt an die PDC: 128 Karten, Top 64 der Order of Merit bleiben, der Rest über die Q-School (2024: 31 Karten aus beiden Q-Schools, 2025: 21 nach [Wikipedia](https://en.wikipedia.org/wiki/2025_PDC_Pro_Tour)); das Modell vergibt mit 2 × 16 mehr.
+- **Aufstiegsweg des Menschen (Autopilot: Training nach empfohlenem Plan, jede Woche das höchste erlaubte Turnier, alle Spiele per „Simulieren“; Läufe über 10 Jahre in je einer Welt):**
 
-## 7. Ökonomie und Ausrüstung (Phase 5)
+| Typ | Verlauf |
+|---|---|
+| Wunderkind (4 Läufe) | Tourkarte im 1. Jahr, nach 4 Jahren Rang 2–37 (Ø 86–91) |
+| Talent 79 | Karte nach 4 Jahren (Alter 22), Rang ~54 mit 28 (Ø 78) |
+| Talent 56 | Karte nach 7 Jahren, Rang ~122 mit 28 (Ø 63) |
+| Talent 40–57 (6 Läufe) | Ø 54–63 nach 10 Jahren, Rang 183–230, **keine Karte**, 0 Titel |
 
-- **Einnahmen:** Preisgeld je Runde, Sponsoren (Bedingungen wie Ranglistenplatz/Turniererfolg, Laufzeit, Bonus), Exhibitions.
-- **Ausgaben:** Reise, Startgelder, Trainer, Physio, Ausrüstung. Pleite = Karrierehindernis (keine Teilnahme an teuren Turnieren), kein Game-Over.
-- **Reputation:** steigt mit Erfolgen und Siegen gegen Bekannte; schaltet Sponsoren, Einladungen und Turniere frei.
-- **Ausrüstung:** Barrel (Gewicht/Griff), Flight (Form/Größe), Shaft (Länge), Spitzen. Jeder Teil wirkt klein und nachvollziehbar auf das Wurfmodell (z. B. Zielpunkt-Bias, Streuung bei langen Flights, Verschleiß); die richtige Kombination hängt vom Spieler ab. Bewusst **keine** Kaufentscheidung, die allein ein Attribut ersetzt.
+  Der Weg ist durch die Spielstärke begrenzt (Karte ab etwa Ø 62–70, je nach Feld), nicht durch die Turnierstruktur. Normale Talente (Talent 40–90 gleichverteilt) wachsen etwa 3 % unter der Kurve von `careerProgress` (zu Ø 36–46 mit 18, 59–72 mit 26, 63–76 mit 30), die Welt selbst entwickelt sich aber nach derselben Logik, der Mensch ist also nicht benachteiligt. Folge: Die schwächere Hälfte der „normalen“ Talente bleibt Semiprofi.
+- **Schnelles Modell, persönliche Abweichungen:** Druckfaktor, Verschleiß und Frische vor dem Match wirken als Fähigkeitspunkte je Leg (nur die Abweichung vom Durchschnitt, der Normalfall steckt schon in den Koeffizienten). Test gegen die volle Simulation (extreme Paare Druck 0,7 gegen 1,4, Verschleiß 0,8 gegen 1,3, Ausdauer 40): Siegquote weicht um höchstens ~3 Prozentpunkte ab, Tests lassen 6 zu. Der Druck in einem Leg ist vereinfacht (Spielstandslage + Grundwert 0,1 für „Finish in Reichweite“, `PRESS_SCALE` 0,5 per Messung).
+
+## 7. Ökonomie (Phase 5, `economy.js`; Trainer, Physio, Ausrüstung und Trainingstage entfielen mit der Entfernung der Eigensimulation)
+
+### Preisgelder: Recherche und Zuordnung (Pfund)
+
+Nur Webrecherche per Suchmaschine; Wikipedia und pdc.tv waren aus der Umgebung nicht abrufbar, die Werte stammen aus Zeitungs- und Statistikseiten (dartsnews.com, flashscore.com, salarysport.com, skysports.com u. a.). Nicht jede Saison ist gleich; die Quellen widersprechen sich teils bei den unteren Runden. Prüfe wichtige Werte bei der PDC nach.
+
+| Spielturnier | Vorbild (Saison) | Sieger / Finale / HF / VF / L16 / L32 / L64 |
+|---|---|---|
+| Weltmeisterschaft | PDC-WM 2026/27 (Fonds 5 Mio., 128 Spieler) | 1.000.000 / 400.000 / 200.000 / 100.000 / 60.000 / 35.000 / 25.000 (Spiel hat 64 Spieler; L128 = 15.000 gibt es nicht) |
+| Grand Slam | Grand Slam 2025 | 150.000 / 70.000 / 50.000 / 25.000 / 12.500, Gruppenaus 5.000 |
+| Matchplay | World Matchplay 2025 (Fonds 800.000) | 200.000 / 100.000 / 50.000 / 30.000 / 15.000 / 10.000 (L32 nur aus einer Quelle) |
+| Premier Open | World Grand Prix 2025 (Fonds 600.000) | 120.000 / 60.000 / 40.000 / 25.000 / 15.000 / 7.500 |
+| Liga der Besten | Premier League 2025 | 275.000 / 125.000 / 85.000 ×2 / 60.000 für alle übrigen; zählt nicht für die Order of Merit |
+| Pro Open | Players Championship 2026 (Fonds 150.000; 2025: 125.000) | 15.000 / 10.000 / 6.500 / 4.000 / 3.000 / 2.000 / 1.250 |
+| Challenge Cup | Challenge Tour 2026 (Fonds 20.000) | 3.000 / 2.000 / übrige Stufen geschätzt (1.000 / 500 / 250 / 150 / 100) |
+
+Nicht gefunden bzw. Modellwerte: Q-School, WM-Quali, Amateur Open (bleiben wie vorher), Startgelder und Reisekosten (`EVENT_COSTS`), Sponsoren, Exhibition-Beträge. Die UK-Open-Werte (2025: 110.000 / 50.000 / 30.000 / 15.000 / 10.000 / 5.000 / 2.500) liegen vor, das Spiel hat dafür kein Turnier.
+Die Rangliste (24 Monate Preisgeld) zählt alle Turniere außer der Liga. Im echten Sport gibt es getrennte Ranglisten für Challenge und Development Tour und die Q-School zahlt kein Preisgeld; das Spiel vereinfacht das.
+
+**Prüfung der Wirtschaft (Simulation, fester Spieler, jedes Jahr das höchste erlaubte Turnier):** Welt nach 3 Jahren: Rang 1 ≈ 2,3 Mio. in 24 Monaten, Rang 64 ≈ 120.000 (die Quelle nennt für die Players-Championship-Liste „Top 50 über 100.000“, das passt in der Größenordnung). Spielerstärke 40 → Rang ≈ 240, Kasse bleibt um 1.000; 70 → Rang ≈ 110, ≈ 50.000 nach 4 Jahren; 85 → Rang ≈ 36, ≈ 450.000; 95 → Rang 3, ≈ 2,5 Mio. Kosten und Sponsorbeträge blieben unverändert, weil sie nicht belegt sind und sich das Verhältnis zu den echten Preisgeldern als plausibel erwies.
+
+### Exhibitions und Trainingsspiele
+
+- **Exhibitions** (`economy.js`): Je Woche entsteht mit Wahrscheinlichkeit 0,25 + Ruf/200 eine Einladung (höchstens 2 offen, 4 Wochen gültig). Gegner: Spieler der Welt aus den Rängen 1 bis max(16, eigener Rang). Antrittsgeld 100 + 0,15 · Ruf² (Ruf 100 ≈ 1.600), Siegprämie 30 %, Reise 60, Format erster auf 3 Legs. Zählt nicht für die Rangliste, wohl aber für Werte, Chronik und Ruf (+1 Sieg, +0,4 Niederlage). Alle Beträge sind Modellwerte.
+- **Trainingsspiele** (`drills.js`, `ui/drill-ui.js`): 18 Übungen nach der Übungsliste von DartsMind (App-Store-Beschreibung: Around the Clock, JDC Challenge, 41-60, Catch 40, 9 Darts Double Out (121/81), 99 Darts at XX, Round the World, Bob's 27, Random Checkout, 170, Cricket Count Up, Count Up). Die Regeln der App selbst waren nicht abrufbar; ich habe die allgemein veröffentlichten Regeln umgesetzt (Quellen: dolfdarts.com, aimdarts.co.uk, dartcounter.net, godartspro.com, gran-darts.com). Wo sie abweichen, steht es hier. Wirkung auf die Werte: **Average** (Scoring-Runde, Count Up: Darts und Punkte), **Doppelquote** (nur Doppelversuche und -treffer, nie der Average) oder **nur Protokoll** (Sitzung gespeichert, keine Wirkung auf die Schätzung).
+  - *Scoring-Runde* (20 Aufnahmen), *Count Up* (8 Aufnahmen, Summe): Average.
+  - *99 Darts at XX* (33 Aufnahmen, Treffer zählen): Ziele T20, T19, D20, D16, Bull; bei Doppelzielen Doppelquote, sonst Protokoll. Die genauen DartsMind-Regeln fand ich nicht; eine Quelle kennt eine ähnliche Übung mit Nullsetzen bei drei Fehlwürfen, das habe ich nicht übernommen.
+  - *Bob's 27*: D1–D20, Treffer + 2n je Treffer, Fehl − 2n, Ende bei ≤ 0. *Round the World (Doppel)*: D1–D20 und Bull-Doppel nacheinander, Dart für Dart (Variante „Practice Double Out“). Beide: Doppelquote ohne Finish-Druck.
+  - *9 Darts Double Out (121 / 81)*: Start 121 oder 81, 9 Darts, 10 Versuche. Erfolg: nächster Wert; Erfolg in 3 Darts: neue Basis; Misserfolg: zurück zur Basis (Regel aus zwei Quellen; sie unterscheiden sich im Detail, andere Varianten setzen um 1 zurück).
+  - *Random Checkout* (2–170 ausmachbar, 3 Darts), *Checkout 41–60* (3 Darts), *Catch 40* (61–100 in höchstens 6 Darts, 10 Versuche): zählen die tatsächlich geworfenen Doppel-Darts und Treffer und kommen dem Matchfinish am nächsten. Zu „41-60“ von DartsMind fand ich keine Regel; das ist meine Lesart nach dartcounter.net (Random Checkout mit 41–60-Bereich).
+  - *170 Checkout*: 10 Versuche T20, T20, Bull; Protokoll. *Around the Clock*: 1–20 und Bull, Dart für Dart; Protokoll. *Cricket Count Up*: 20, 19, 18, 17, 16, 15, Bull, zuletzt frei; Marks zählen; Protokoll (eine Quelle).
+  - *JDC Challenge*: Shanghai 10–15 (3 Darts je Zahl, Single/Double/Triple zum Nennwert, +100 bei allen dreien in einer Aufnahme), Doppel 1–20 und Bull (je 1 Dart, Doppel 50, Bull 100), Shanghai 15–20; 57 Darts, höchstens 3380. Stufen: ab 0 Weiß, 150 Lila, 300 Gelb, 450 Grün, 600 Blau, 700 Rot, 850 Schwarz (Quellen: dolfdarts.com, aimdarts.co.uk; Grenzen variieren geringfügig). Nur der Doppelteil geht in die Doppelquote ein.
+  - Das Trainingsmatch gegen einen Gegner bleibt zusätzlich.
+
+
+- **Einnahmen:** Preisgeld je Runde, Sponsoren (Angebot alle 8 Wochen, 6 Wochen gültig; Wochenzahlung (20 + 0,05·Ruf²) ±20 %, Titelbonus, Laufzeit 26/52/104 Wochen, Kündigung bei Ranglistenplatz schlechter als Grenze), Nebenjob (130 £/Woche).
+- **Ausgaben:** Lebenshaltung 120 £/Woche, Startgeld und Reise je Turnierstufe (`EVENT_COSTS`). Startkapital 2000 £.
+- **Pleite = Hindernis, kein Game-Over:** bei negativer Kasse sind bezahlte Turniere gesperrt. Rutscht man ohne Nebenjob ins Minus, geht die Figur automatisch wieder arbeiten (`forcedJob`), sonst gäbe es keinen Weg zurück.
+- **Reputation:** Grundwert aus dem Ranglistenplatz plus abklingender Schub durch Titel; schaltet bessere Sponsorangebote frei.
+- **Messung:** siehe „Prüfung der Wirtschaft“ oben (die ältere Messung mit simuliertem Training und den alten Preisgeldern ist überholt).
+- **Bewusst nicht umgesetzt:** Exhibitions (im Konzept genannt, aber noch keine Einladungslogik), Spitzen/Tips als Ausrüstungsteil.
+
+## 7b. Real-Life-Modus (`reallife.js`, `ui/real-ui.js`)
+
+Du spielst die Karriere selbst: Matches und Übung am echten Board, die App führt Welt, Turniere, Kalender, Rangliste und Finanzen.
+
+- **Start mit Testphase:** Keine Selbsteinschätzung. Vor dem ersten Spieltag wirfst du 10 Legs 501 ohne Gegner (`RealMatch` mit `solo`, Dummy-Gegner `GHOST`); ohne Gegner kommst du in jedem Leg zum Finish, so entstehen genug Doppelversuche. Average und Doppelquote daraus sind die Startwerte; bis dahin sind „Woche abschließen“ und Matches gesperrt. Mit rund 40 Doppelversuchen ist die Doppelquote nur auf etwa ±5 Prozentpunkte genau (Binomial), sie schärft sich mit jedem Match. Ein Hobbyspieler (Ø ~45) beginnt am unteren Ende der Welt.
+- **Match:** `RealMatch` erweitert `Match`. Du tippst jede Aufnahme (0–180) ein, bei Finish die benötigten Darts, optional die Darts auf Doppel; Überwerfen oder Rest 1 zählt als Bust. Der Gegner wirft im Wurfmodell (Druck, Müdigkeit, Tagesform wie sonst). Statistik (Average, First 9, Doppelquote, 100+/140+/180) kommt aus denselben Aufnahmen wie im Simulationsmatch. Rückgängig (12 Schritte), Pause/Fortsetzen (eigener Spielstand `darts:realmatch`) sind eingebaut.
+- **Werte aus echten Würfen:** Es gibt nur zwei Werte: Scoring ← Match-Average, Doppel ← Doppelquote, über Tabellen aus der Matchsimulation (Average 28,5/47/74,6/94,9 ↔ Attribut 15/45/75/95; Doppelquote 4,4/11/25,8/37,8 % ↔ 15/45/75/95). Die Schätzung mischt alle eingetragenen Sitzungen (Test, Match, Training), neuere zählen mehr (Halbwertszeit 26 Wochen). Konstanz, Mental und Ausdauer gibt es im Real-Life-Modus nicht mehr: Du wirfst selbst, und sie lassen sich aus Aufnahmen nicht messen (die Streuung der Aufnahmen hängt kaum von der Konstanz ab: ≈ 34 bei Konstanz 10 bis 90). Intern stehen sie neutral auf 50 und wirken nur bei „Simulieren“. Training, Erschöpfung, Verletzungen, Trainer/Physio und Ausrüstung entfallen.
+- **Eingabearten:** (1) Zahl: Aufnahme-Score eintippen. (2) Scheibe antippen: jeder Dart einzeln auf einer gezeichneten Scheibe; Bust, Finish, Doppelversuche und 180er rechnet die Matchengine selbst (`RealMatch.enterDart`). (3) Kamera (`vision.js`, `ui/camera-ui.js`): Handy auf dem Stativ, einmal vier Punkte antippen (Draht 20|1, 6|10, 3|19, 11|14 am äußeren Doppelrand) → Homographie Bild → Scheibe (1 Pixel = 1 mm). Danach entzerrt die App jedes Bild, vergleicht es mit dem Referenzbild, wartet auf Ruhe im Bild, findet neue Flecken und schätzt die Dart-Spitze. Jeder Dart wird als **Vorschlag** angezeigt: OK, auf den richtigen Punkt tippen oder verwerfen. Gezogene Darts und Hand im Bild erkennt der `Tracker`. Die Vorschlagsquote (ohne Korrektur / gesamt, mittlere Abweichung) wird gezählt und angezeigt.
+- **Kamera: was belegt ist und was nicht:** Getestet sind Geometrie (Homographie, Entzerrung), Fleck-Suche, Hand-/Zieh-Erkennung und der Ablauf mit **künstlich erzeugten** Bildern, in denen der Dart nach derselben Annahme gezeichnet ist, die die Spitzenschätzung nutzt (Punkte über der Scheibe werden im entzerrten Bild von der Kameramitte weggeschmiert, die Spitze liegt am Ende des Flecks nahe der Kameramitte). Wie genau das bei echten Darts, Licht, Linse und Winkel ist, ist **ungemessen**; die Spitze ist im Bild verdeckt, ein Doppelring ist nur 8 mm breit. Deshalb gibt es keine stille Übernahme als Standard: Vorschlag bestätigen, korrigieren oder (bewusst zuschaltbar) automatisch übernehmen mit Rückgängig. Ein gelerntes Modell (z. B. DeepDarts: 94,7 % richtige Gesamtscores bei frontalen Smartphone-Bildern, 84,0 % bei wechselnden Winkeln; McNally et al. 2021, arXiv 2105.09880) wäre der nächste Ausbau, braucht aber Gewichte, ein Browser-Format und echte Trainings-/Testbilder.
+- **Handy:** „Scheibe antippen“ ist der Standard. Bei Touch liegt das Fadenkreuz 64 Pixel über dem Finger und das Feld steht groß darüber (z. B. „T20 · 60“); gewertet wird beim Loslassen, vorher kann man ziehen und nachkorrigieren. Die App ist installierbar (Manifest, Icons) und läuft nach dem ersten Laden offline (Service Worker: Netz zuerst, sonst Cache). Während eines Real-Matches bleibt der Bildschirm an (Screen Wake Lock, wo der Browser ihn anbietet). Layout geprüft bei 390×844 (ganze Scheibe ohne Scrollen sichtbar, kein horizontales Scrollen). Nicht geprüft: echte Geräte (iOS Safari, Android Chrome); die Tests laufen in einem emulierten Chromium.
+- **Zeit:** „Woche abschließen“ geht erst, wenn kein Turnierspiel offen ist. Optional Kurzformat (Legs und Sätze halbiert); der Turnierbaum bekommt dann ein Ergebnis im vollen Format (Sieger volles Maß, Verlierer seine echten Legs, höchstens Maß − 1). „Simulieren“ bleibt für Spiele, die du nicht werfen willst.
+- **Grenzen:** Die Eingaben prüft niemand außer dir; Kalibrierung gilt für das Wurfmodell, nicht für reale Statistiken (reale Spieler streuen anders). Die Tabellen sind Modellwerte.
+
+## 7c. Historie, Rekorde, Spielstände (`history.js`, `saves.js`, `ui/chart.js`)
+
+- **Chronik:** Jedes beendete Match (simuliert, Real-Life, Turnier, Freundschaftsspiel) wird in `career.matches` gespeichert (höchstens 1500): Woche, Gegner, Ergebnis in Legs, Turnier/Runde und, wo es Würfe gibt, Average, Darts, Doppelquote, 180er, Finish, Bestleg. Simulierte Spiele über „Simulieren“ haben keine Würfe, zählen also nur für die Bilanz.
+- **Tab „Historie“:** Bestwerte (Siege/Niederlagen, Serie, bester Match-Average, höchstes Finish, bestes Leg, 180er, Titel), im Real-Life-Modus zwei Verlaufsdiagramme (geschätzter Average und Doppelquote über die Wochen, plus Average je Match als Punkte; ● Sieg, ○ Niederlage), Bilanz gegen Gegner (ab 3 Duellen „Rivale“, Form der letzten 5), letzte Matches, Titel. Die Diagramme haben eine Mindestspanne der Achse, damit Rauschen nicht wie ein Trend aussieht. Average-Rekorde zählen erst ab 30 Darts im Match.
+- **Spielstände:** Mehrere Karrieren; die aktive liegt unter den festen Schlüsseln, die anderen als Block `darts:slot:<id>`, Verzeichnis `darts:slots`. Neue Karriere = neuer Spielstand (nichts wird mehr überschrieben); Laden, Umbenennen, Löschen im Menü. Ein Altbestand ohne Verzeichnis wird als erster Spielstand übernommen.
+- **Export/Import:** Datei `darts-<name>-woche<n>.json` (App-Kennung, Format 1, Karriere, Welt, laufendes Real-Match). Import prüft Kennung, Format und Karriere; eine Welt anderer Version wird verworfen und neu aufgebaut. Alles liegt sonst nur im Browser-Speicher (die App bittet per `navigator.storage.persist()` darum, ihn nicht zu räumen, was der Browser ablehnen darf). Eine Karriere samt Welt ist ~350 KB; bei vollem Speicher meldet die App das, statt still zu verlieren.
+- **Nicht umgesetzt:** Verlauf der Werte im Simulationsmodus (es gibt dort kein gespeichertes Zeitreihen-Log), Jahresstatistiken und Ranglistenverlauf.
+
+## 7d. Meine Karriere und Weltstatistik (`mystats.js`, `worldstats.js`)
+
+- **Meine Karriere** (Kachel auf dem Dashboard): Kennzahlen je Zeitraum (4 Wochen, 13 Wochen, Saison, 52 Wochen, gesamt) und Art (alle, Turnier, Exhibition, Training) mit Vergleich zum vorherigen Zeitraum: Average, Doppelquote, 180er/140+/100+, First-3-Darts-Ø, First-9-Darts-Ø, höchstes Finish, bestes Leg. Grundlage sind die Match-Datensätze (`history.js`, neue Felder `pts, c140, c100, f3p, f3v, f9p, f9d`); ältere Datensätze ohne diese Felder zählen bei First 3/First 9 nicht mit.
+- **Welt** (Kachel): Order of Merit samt Saisonrennen, Turniersieger je Turnier und Jahr, Spielerstatistik mit Profil und Direktvergleich, Rekorde (Karrieregewinn, meiste Titel, Nr. 1 und Weltmeister je Jahr, Feldstatistik, Nachrichten). Die Welt speichert dafür `winners` (ab Pro Open) und `earn` (alle Preisgelder inkl. Liga); die Aufzeichnung beginnt mit dieser Version, ältere Saves starten leer.
+
+## 7e. Weltskalierung (`scale.js`)
+
+Echte Würfe erreichen selten Profi-Niveau. Damit der Weg vom Dorfklub zur WM trotzdem spielbar bleibt, werden die Gegner **nur in deinen eigenen Matches** abgeschwächt (Turnier- und Exhibition-Matches; die festen Trainingsgegner bleiben). KI gegen KI, Rangliste, Preisgelder und Welt bleiben unverändert.
+
+- Abbildung je Wert (Scoring, Doppel, Finish): `r' = base + k · (r − lo)`, nie über dem echten Wert. `lo` = 5. Perzentil der Welt, `base` = dein Wert nach der Testphase (bleibt fest, damit dein Fortschritt zählt), `k` = Stufe: Dorfliga 0,4 · Standard 0,55 · Ehrgeizig 0,75 · Echte Welt 1.
+- Beispiel (Welt Seed 5, Start Ø 45): Weltspitze Ø 65 / 74 / 85 / 93; Feldmitte Ø 54 / 58 / 64 / 65. Du startest also unten im Feld (Rang ≈ 480) und musst dich real verbessern. Für einen Start bei Ø 60 wirkt die Skalierung kaum noch (Stufe Standard: Spitze Ø 91).
+- Stufe wählbar im Dashboard („Weltstärke“); ältere Karrieren bekommen die Ankerwerte beim ersten Welt-Match aus den aktuellen Werten.
+- Nicht gemessen: wie schnell sich echtes Training in Rang übersetzt. Die Stufen sind Modellwerte.
 
 ## 8. Technische Architektur
 
@@ -171,6 +253,12 @@ src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
   ai.js         Zielwahl der KI mit Stilprofil
   stats.js      Statistik aus den Aufnahmen
   sim.js        automatische Simulation
+  vision.js     Kamera: Kalibrierung, Entzerrung, Dart-Suche, Tracker
+  history.js    Matchchronik, Rekorde, Bilanz, Verlauf
+  saves.js      Spielstände, Export/Import
+  reallife.js   Real-Life: Logbuch, Schätzung der Werte, Match mit eingetippten Aufnahmen
+  economy.js    Kasse, Kosten, Sponsoren, Reputation, Exhibitions
+  drills.js     Trainingsspiele (Scoring-Runde, Bob's 27)
   tournament.js Turnierformate (K.-o., Gruppen, Liga) als JSON-Zustandsmaschine
   calendar.js   Turnierkalender, Berechtigung, Feldbesetzung
   opponents.js  Gegnerprofile (Phase 1: handgebaut)
@@ -187,7 +275,6 @@ core/ranking.js     Preisgeld-Rangliste, Tourkarten
 core/tournament.js  Formate, Setzung, Auslosung, Rundenablauf
 core/calendar.js    Wochenraster, Termine, Anmeldung
 core/economy.js     Preisgeld, Sponsoren, Ausgaben
-core/gear.js        Ausrüstung → Modifikatoren im Wurfmodell
 core/quicksim.js    schnelles ergebnisbasiertes Match-Modell (KI gegen KI)
 core/career.js      Spielstand, Saison-Schleife, Ereignisse
 core/save.js        Versionierung und Migration der Spielstände

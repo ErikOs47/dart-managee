@@ -1,38 +1,46 @@
 // Spieler- und Trainingsansicht (Phase 2). Zeigt nur an; alle Regeln liegen in core/player.js.
-import {
-  ATTRS, ATTR_LABELS, ACTIVITIES, ACTIVITY_LABELS, SLOTS_PER_WEEK, advanceWeek, playWeek, trainingBreakdown,
-  injuryChance, energyOf, overall, decayPerWeek, recommendedPlan, agingOf, traitsOf, capOf,
-} from '../core/player.js';
-import { createRng } from '../core/rng.js';
-import { TRAINING } from '../core/player.js';
-import { knownShare } from '../core/checkout.js';
+import { overall } from '../core/player.js';
 import { rankTable, strengthRank, TOUR_CARDS } from '../core/ranking.js';
 import { humanCalendar, pendingOf, HUMAN_ID } from '../core/world.js';
-import { TIER_NAMES, RANK_CARDS, describeFormat } from '../core/calendar.js';
+import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable } from '../core/calendar.js';
+import { finOf, canAfford, canAffordExhibition, eventCost, weeklyCost, acceptOffer, declineOffer, setJob, MAX_SPONSORS, LIVING, JOB_PAY } from '../core/economy.js';
 import { COUNTRIES } from '../core/names.js';
+import { CATALOG, measureOf } from '../core/drills.js';
+import { estimate, practiceSession, recordSession, advanceRealWeek, needsTest, TEST_LEGS } from '../core/reallife.js';
+import { recordsOf, headToHead, recent, titlesOf, trendOf } from '../core/history.js';
+import { PERIODS, KINDS, select, aggregate, bySeason, delta, seasonOf } from '../core/mystats.js';
+import { winnerEvents, winnersOf, titleTable, earnTable, seasonRace, profile, fieldStats, yearOf } from '../core/worldstats.js';
+import { SCALES, makeScale, scaleSummary } from '../core/scale.js';
+import { lineChart } from './chart.js';
 import { esc, fmt1 } from './dom.js';
 
 export const CAREER_KEY = 'darts:career';
 
-const stars = (v) => '★'.repeat(Math.round(v / 20)) + '☆'.repeat(5 - Math.round(v / 20));
-const signed = (n, d = 2) => `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(d).replace('.', ',')}`;
+const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
 
 export class TrainingView {
-  constructor(root, career, { onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onSimWorld }) {
+  constructor(root, career, { onTest, onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onExhibition, onDrill }) {
     this.root = root;
     this.c = career;
     this.world = world;     // Welt (Phase 3) oder null
     this.onStep = onStep;   // (Karriere) → { world, pending }: eine Weltwoche; hält an, wenn ein Spiel des Menschen ansteht
     this.onEnter = onEnter; // (Woche, Turnier-ID | null) → neue Welt: Anmeldung
+    this.onExhibition = onExhibition; // (Einladungs-ID, Karriere) → startet die Exhibition
+    this.onDrill = onDrill;           // ('scoring' | 'bobs27', Karriere) → startet ein Trainingsspiel
     this.onPlayWorld = onPlayWorld; // (Karriere) → startet das offene Turnierspiel im Matchbildschirm
-    this.onSimWorld = onSimWorld;   // (Karriere) → { career, world }: offenes Spiel simulieren
-    this.tab = 'training';
+    this.tab = 'dashboard';
+    this.period = 'all';   // Meine Karriere: Zeitraum und Art der Matches
+    this.kind = 'all';
+    this.wtab = 'oom';     // Welt: Unterseite, Sortierung, gewähltes Profil, Turnier
+    this.wsort = 'rank';
+    this.profileId = null;
+    this.wev = 'worlds';
     this.rows = 40;
+    this.onTest = onTest;   // Real-Life: startet die Testphase
     this.onSave = onSave;
     this.onExit = onExit;
     this.onPlay = onPlay;
     this.opponents = opponents;
-    this.last = null; // Bericht der zuletzt gespielten Woche
     this.onClick = (e) => this.handleClick(e);
     this.root.addEventListener('click', this.onClick); // einmalig (Delegation), render() ersetzt nur den Inhalt
     this.render();
@@ -40,128 +48,103 @@ export class TrainingView {
 
   get p() { return this.c.player; }
 
-  // Vorschau: dieselbe Rechnung wie die echte Woche (Training ist deterministisch, nur die Verletzung würfelt).
-  preview() {
-    return advanceWeek(this.p, this.c.plan, createRng(1), { noise: false }).report;
-  }
-
   render() {
+    if (this.tab === 'training') return this.renderTraining();
+    if (this.tab === 'inbox') return this.renderInbox();
     if (this.tab === 'welt' && this.world) return this.renderWorld();
     if (this.tab === 'kalender' && this.world) return this.renderCalendar();
+    if (this.tab === 'finanzen') return this.renderFinance();
+    if (this.tab === 'historie') return this.renderHistory();
+    return this.renderDashboard();
+  }
+
+  saveLog() {
+    const v = (id) => this.root.querySelector(id)?.value;
+    try {
+      const s = practiceSession(this.c.week, { darts: v('#l-darts'), points: v('#l-points'), tries: v('#l-tries'), hits: v('#l-hits'), c180: v('#l-180') });
+      this.c = recordSession(this.c, s);
+      this.notice = null;
+      this.persist();
+    } catch (err) { this.notice = err.message; }
+    this.render();
+  }
+
+  renderTraining() {
     const p = this.p;
-    const prev = this.preview();
-    const injured = p.injuredWeeks > 0;
-    const blocked = !!this.pending();
-    const ageY = Math.floor(p.age);
-    const potLo = Math.round((p.potential - 3) / 5) * 5;
-    const knowledge = Math.round(knownShare(p.ratings.checkout) * 100);
+    const real = this.c.real;
+    const e = estimate(real, this.c.week);
+    const blocked = !!this.pending() || needsTest(real);
+    const tested = e.known;
+    const rows = [['scoring', 'Scoring'], ['doubles', 'Doppel']].map(([a, l]) => `<div class="arow"><span>${l}</span><div class="mbar"><i style="width:${tested ? p.ratings[a] : 0}%"></i></div><b>${tested ? Math.round(p.ratings[a]) : '–'}</b><em class="muted">${!tested ? '' : a === 'scoring' ? `Ø ${fmt1(e.avg)}` : `${Math.round(e.dbl * 100)} %`}</em></div>`).join('');
+    const test = needsTest(real);
+    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">W${s.week}</span> ${s.kind === 'match' ? (s.friendly ? 'Trainingsmatch' : 'Match') : s.kind === 'test' ? 'Testphase' : s.kind === 'drill' ? s.name : 'Training'}: ${s.darts} Darts${s.dblOnly || s.info ? '' : `, Ø ${fmt1((s.points / s.darts) * 3)}`}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
-          <div><h1>${esc(p.name)}</h1><span class="muted">${ageY} Jahre · Woche ${this.c.week} · Ø ${fmt1(overall(p.ratings))}</span></div>
-          <div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div>
+          <div><h1>Training</h1><span class="muted">${esc(p.name)} · Woche ${this.c.week}</span></div>
+          <div class="actions">${this.tabs()}</div>
         </header>
         <div class="cgrid">
-          <section class="panel">
-            <h3>Attribute</h3>
-            ${ATTRS.map((a) => this.attrRow(a, prev)).join('')}
-            <p class="muted small">Potenzial (geschätzt): ${potLo}–${potLo + 10} · Talent ${stars(p.talent)}</p>
-            <p class="muted small">Checkout ${Math.round(p.ratings.checkout)}: Du kennst ${knowledge} % der möglichen Finishs.</p>
-          </section>
-          <section class="panel">
-            <h3>Verfassung</h3>
-            <div class="vmeter"><span>Frische</span><div class="mbar"><i style="width:${energyOf(p)}%"></i></div><b>${Math.round(energyOf(p))}</b></div>
-            <p class="small">Form: <b>${this.formWord()}</b> <span class="muted">(${signed(p.formTrend ?? 0, 1)} Fähigkeitspunkte im Match, wechselt über Wochen)</span></p>
-            <div class="vmeter"><span>Erfahrung</span><div class="mbar gold"><i style="width:${p.experience}%"></i></div><b>${Math.round(p.experience)}</b></div>
-            ${injured ? `<p class="bad">Verletzt: noch ${p.injuredWeeks} ${p.injuredWeeks === 1 ? 'Woche' : 'Wochen'}. Training fällt aus.</p>` : ''}
-            <p class="muted small">Veranlagung: ${this.traitsLabel()}. ▲/▼ an Attributen zeigt starke/schwache Lernanlage; der graue Strich ist deine persönliche Obergrenze.</p>
-            <p class="muted small">Alterungsprofil: ${this.agingLabel()}. Leistungsabfall beginnt individuell, Mental und Checkout halten länger.</p>
-            <p class="muted small">Frische geht direkt ins Match ein: weniger Frische = mehr Müdigkeit, besonders bei langen Matches und geringer Ausdauer.</p>
-            ${this.last ? this.reportBox(this.last) : ''}
-          </section>
-          ${this.pendingPanel()}
-          <section class="panel wide">
-            <h3>Trainingsplan (${SLOTS_PER_WEEK} Einheiten pro Woche)</h3>
-            <div class="slots">
-              ${this.c.plan.map((act, i) => `<label>${['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'][i]}
-                <select data-slot="${i}" ${injured ? 'disabled' : ''}>${ACTIVITIES.map((a) => `<option value="${a}"${a === act ? ' selected' : ''}>${ACTIVITY_LABELS[a]}</option>`).join('')}</select></label>`).join('')}
-            </div>
-            <p class="small">${injured ? 'Du bist verletzt: alle Einheiten werden zu Ruhe.' : `Vorschau: Frische nach der Woche <b>${Math.round(100 - prev.fatigueAfter)}</b> (${signed(prev.fatigueBefore - prev.fatigueAfter, 0)}) · Verletzungsrisiko <b class="${injuryChance(prev.fatigueAfter, p.age, traitsOf(p).fragility) > 0 ? 'bad' : ''}">${(injuryChance(prev.fatigueAfter, p.age, traitsOf(p).fragility) * 100).toFixed(1).replace('.', ',')} %</b>`}</p>
-            <p class="muted small">Faustregel: 5 Einheiten + 2 Ruhetage halten die Frische bei durchschnittlicher Erholung (deine: ${this.recoveryWord()}). Ein Match pro Woche kostet zusätzlich etwa 5–15 Frische. „Empfohlener Plan“ passt zu deiner Erholung.</p>
-            <div class="actions">
-              <button class="primary" data-act="week" ${blocked ? 'disabled' : ''}>Woche spielen</button>
-              <button data-act="weeks4" ${blocked ? 'disabled' : ''}>4 Wochen</button>
-              <button data-act="year" ${blocked ? 'disabled' : ''}>1 Jahr (stoppt bei Überlastung oder Turnierspiel)</button>
-              <button class="ghost" data-act="preset-balanced">Empfohlener Plan</button>
-              <button class="ghost" data-act="preset-rest">Alles Ruhe</button>
-            </div>
-          </section>
-          <section class="panel wide">
-            <h3>Match bestreiten</h3>
+          ${test ? `<section class="panel wide pending">
+            <h3>Testphase: ${TEST_LEGS} Legs ohne Gegner</h3>
+            <p>Bevor die Karriere startet, ermittelt die App deinen Average und deine Doppelquote. Du wirfst ${TEST_LEGS} Legs 501 allein am Board und tippst jede Aufnahme ein. Ohne Gegner kommst du in jedem Leg bis zum Finish, so entstehen genug Doppelversuche. Wirf ruhig, wie du im Match werfen würdest. Das Spiel läuft erst danach weiter.</p>
+            <div class="actions"><button class="primary" data-act="test">Testphase starten</button></div>
+          </section>` : ''}
+          <section class="panel wide"><details open><summary><h3>Deine Werte (aus echten Würfen)</h3></summary>          
+            ${rows}
+            <p class="muted small">Scoring ← Average, Doppel ← Doppelquote, geschätzt aus deinen echten Würfen (Datenbasis: ${e.rawDarts} Darts, ${e.rawTries} Doppelversuche aus ${e.sessions} ${e.sessions === 1 ? 'Sitzung' : 'Sitzungen'}). Neuere Würfe zählen mehr: Daten, die ein halbes Jahr alt sind, zählen nur noch halb. ${real.prior ? `Dazu kommt deine Anfangs-Selbsteinschätzung (Ø ${fmt1(real.prior.avg)}, Doppel ${Math.round(real.prior.dbl * 100)} %) mit geringem Gewicht.` : ''}${e.rawTries && e.rawTries < 60 ? ` Mit nur ${e.rawTries} Doppelversuchen ist die Doppelquote noch ungenau (grob ±5 Prozentpunkte); sie schärft sich mit jedem Match und Training.` : ''}</p>
+          </details></section>
+          <section class="panel wide"><details open><summary><h3>Trainingsspiele</h3></summary>
+            ${this.drillCatalog(test)}
+          </details></section>
+          <section class="panel wide"><details><summary><h3>Trainingsmatch gegen einen Gegner</h3></summary>
+            <p class="small"><b>Trainingsmatch gegen einen Gegner</b></p>
             <div class="slots">
               <label>Gegner<select id="opp">${this.opponents.map((o) => `<option value="${o.id}">${esc(o.name)} · ${esc(o.tier)}</option>`).join('')}</select></label>
               <label>Format<select id="fmt"><option value="legs3">Erster auf 3 Legs</option><option value="legs5" selected>Erster auf 5 Legs</option><option value="sets2">2 Gewinnsätze</option></select></label>
-              <div class="actions" style="align-self:end"><button class="primary" data-act="play" ${injured ? 'disabled' : ''}>Match starten</button></div>
+              <div class="actions" style="align-self:end"><button class="primary" data-act="play" ${test ? 'disabled' : ''}>Match starten</button></div>
             </div>
-            ${injured ? '<p class="bad small">Verletzt: kein Match möglich.</p>' : ''}
-          </section>
+          </details></section>
+          <section class="panel wide"><details><summary><h3>Training von Hand protokollieren</h3></summary>          
+            <div class="logform">
+              <label>Darts geworfen<input id="l-darts" type="number" min="3" inputmode="numeric" placeholder="z. B. 300"></label>
+              <label>Punkte gesamt<input id="l-points" type="number" min="0" inputmode="numeric" placeholder="z. B. 5100"></label>
+              <label>Doppelversuche<input id="l-tries" type="number" min="0" inputmode="numeric" placeholder="optional"></label>
+              <label>Doppeltreffer<input id="l-hits" type="number" min="0" inputmode="numeric" placeholder="optional"></label>
+              <label>180er<input id="l-180" type="number" min="0" inputmode="numeric" placeholder="optional"></label>
+            </div>
+            ${this.notice ? `<p class="bad small">${esc(this.notice)}</p>` : ''}
+            <p class="muted small">Zum Beispiel aus einer Trainings-App oder einem Zettel. Punkte gesamt = alle Punkte, die du in diesen Darts erzielt hast (Average = Punkte ÷ Darts × 3). Für die Doppelquote zählen nur Darts, die auf ein Doppel gingen.</p>
+            <div class="actions"><button class="primary" data-act="log-save">Einheit speichern</button></div>
+            <ul class="log">${hist || '<li class="muted">Noch keine Sitzung. Matches gegen die Welt zählen automatisch mit.</li>'}</ul>
+          </details></section>
         </div>
       </main>`;
-    this.bind();
   }
 
-  attrRow(a, prev) {
-    const p = this.p;
-    const v = p.ratings[a];
-    const b = trainingBreakdown(p, a);
-    const apt = traitsOf(p).aptitude[a];
-    const mark = apt >= 1.15 ? '<span class="up" title="starke Veranlagung">▲</span>' : apt <= 0.87 ? '<span class="bad" title="schwache Veranlagung">▼</span>' : '';
-    const pg = prev.gains[a] - prev.decay[a];
-    const tip = `Ertrag pro Einheit ${signed(b.gain, 3)} = Basis ${b.base.toFixed(2)} · Talent ${b.talent.toFixed(2)} · Alter/Reife ${b.age.toFixed(2)} · Veranlagung ${b.aptitude.toFixed(2)} · Stufe ${b.level.toFixed(2)} · Luft zur Obergrenze ${b.headroom.toFixed(2)} · Frische ${b.fatigue.toFixed(2)} · Erfahrung ${b.experience.toFixed(2)}${decayPerWeek(a, p.age, agingOf(p)) > 0 ? ` · Abbau ${(decayPerWeek(a, p.age, agingOf(p)) * 52).toFixed(2)}/Jahr` : ''}. Der echte Ertrag schwankt von Woche zu Woche.`;
-    return `<div class="arow" title="${esc(tip)}"><span>${ATTR_LABELS[a]} ${mark}</span><div class="mbar"><i style="width:${v}%"></i><u style="left:${capOf(p, a)}%"></u></div><b>${Math.round(v)}</b><em class="${pg < -0.001 ? 'bad' : pg > 0.001 ? 'up' : 'muted'}">${Math.abs(pg) < 0.005 ? '·' : signed(pg)}</em></div>`;
+  drillCatalog(test) {
+    const label = { avg: 'Average', doubles: 'Doppelquote', none: 'nur Protokoll' };
+    const groups = [...new Set(CATALOG.map((c) => c.group))];
+    return groups.map((g, gi) => `<details ${gi === 1 ? 'open' : ''}><summary class="small"><b>${esc(g)}</b></summary><div class="drillgrid">${CATALOG.filter((c) => c.group === g).map((c) => `<button data-act="drill" data-key="${c.key}" ${test ? 'disabled' : ''}>${esc(c.label)}<span class="muted small"> · ${label[measureOf(c)]}</span></button>`).join('')}</div></details>`).join('')
+      + '<p class="muted small">„Average“ und „Doppelquote“ fließen in deine Werte ein, „nur Protokoll“ nicht. Doppelübungen zählen nur für die Doppelquote, nie für den Average. Regeln und Quellen stehen in CONCEPT.md.</p>';
   }
 
-  // Grobe Einordnung statt exakter Zahlen: Beginn und Tempo des Leistungsabfalls
-  agingLabel() {
-    const { onset, rate } = agingOf(this.p);
-    const when = onset < 35 ? 'früher Beginn' : onset > 42 ? 'später Beginn' : 'normaler Beginn';
-    const speed = rate < 0.8 ? 'langsamer Abbau' : rate > 1.25 ? 'schneller Abbau' : 'normaler Abbau';
-    return `${when}, ${speed}`;
+  exhibitionPanel(blocked) {
+    const fin = finOf(this.c);
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
+    const list = (fin.exhib ?? []).map((o) => `<li><b>${esc(o.oppName)}</b> <span class="muted small">(Weltrang ${o.oppRank}) · Erster auf 3 Legs · gültig bis Woche ${o.until - 1}</span><br><span class="small">Antrittsgeld ${eur(o.fee)}, Siegprämie ${eur(o.bonus)}, Reise ${eur(o.travel)}</span>
+      <button data-act="exhib" data-id="${o.id}" ${blocked || !canAffordExhibition(fin, o) ? 'disabled' : ''}>Annehmen und spielen</button></li>`).join('');
+    return `<section class="panel wide"><h3>Exhibitions (Einladungen)</h3>
+      <ul class="log">${list || '<li class="muted">Keine Einladung. Je höher dein Ruf, desto häufiger und besser bezahlt. Neue Einladungen kommen beim Wochenabschluss.</li>'}</ul>
+      <p class="muted small">Schaukämpfe gegen bekannte Spieler: Antrittsgeld bekommst du auch bei einer Niederlage. Sie zählen nicht für die Rangliste, wohl aber für deine Werte und deinen Ruf. Beträge sind Modellwerte.</p></section>`;
   }
 
-  recoveryWord() {
-    const r = traitsOf(this.p).recovery;
-    return r >= 1.1 ? 'gut' : r <= 0.9 ? 'schwach' : 'durchschnittlich';
-  }
-
-  // Einordnung der persönlichen Eigenschaften in Worten (keine Zahlen: Scouting-Eindruck)
-  traitsLabel() {
-    const t = traitsOf(this.p);
-    const dev = t.maturity <= -1.5 ? 'Frühentwickler' : t.maturity >= 2 ? 'Spätzünder' : 'normale Entwicklung';
-    const frag = t.fragility >= 1.3 ? 'verletzungsanfällig' : t.fragility <= 0.75 ? 'robust' : 'normale Verletzungsanfälligkeit';
-    const vol = t.volatility >= 1.25 ? 'sprunghafter Fortschritt' : t.volatility <= 0.8 ? 'gleichmäßiger Fortschritt' : 'normaler Fortschritt';
-    const nerves = t.pressure <= 0.85 ? 'Big-Match-Spieler' : t.pressure >= 1.2 ? 'nervös unter Druck' : 'normales Druckverhalten';
-    const wear = t.wear >= 1.15 ? 'Matches zehren stark' : t.wear <= 0.87 ? 'Matches zehren wenig' : null;
-    const learn = t.learner >= 1.2 ? 'lernt viel aus Matches' : t.learner <= 0.8 ? 'lernt wenig aus Matches' : null;
-    return [dev, `Erholung ${this.recoveryWord()}`, frag, vol, nerves, wear, learn].filter(Boolean).join(' · ');
-  }
-
-  formWord() {
-    const f = this.p.formTrend ?? 0;
-    return f >= 3 ? 'Hochform' : f >= 1 ? 'gut' : f > -1 ? 'normal' : f > -3 ? 'schwach' : 'Formtief';
-  }
-
-  reportBox(r) {
-    const parts = ATTRS.filter((a) => r.gains[a] - r.decay[a] !== 0).map((a) => `${ATTR_LABELS[a]} ${signed(r.gains[a] - r.decay[a])}`);
-    return `<div class="rep"><b>Letzte Woche:</b> ${parts.length ? parts.join(' · ') : 'keine Veränderung'}${r.breakthroughs?.length ? `<br><span class="up">Durchbruch: ${r.breakthroughs.map((a) => ATTR_LABELS[a]).join(', ')}!</span>` : ''}${r.newInjury ? `<br><span class="bad">Verletzung! ${r.injuredWeeks} Wochen Pause.</span>` : ''}${r.forcedRest ? '<br>Verletzungspause.' : ''}</div>`;
-  }
-
-  bind() {
-    this.root.querySelectorAll('[data-slot]').forEach((el) => el.addEventListener('change', () => {
-      this.c = { ...this.c, plan: this.c.plan.map((a, i) => (i === Number(el.dataset.slot) ? el.value : a)) };
-      this.persist();
-      this.render();
-    }));
+  prizePanel() {
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
+    const items = PRIORITY.map((id) => EVENTS[id]).map((ev) => `<details><summary><b>${esc(ev.name)}</b> <span class="muted small">${TIER_NAMES[ev.tier]}${ev.ranking === false ? ' · zählt nicht für die Rangliste' : ''}</span></summary>
+      <table class="stats"><tbody>${prizeTable(ev).map((r) => `<tr><td>${esc(r.label)}</td><td class="num">${eur(r.amount)}</td></tr>`).join('')}</tbody></table></details>`).join('');
+    return `<section class="panel wide"><h3>Preisgelder</h3>${items}
+      <p class="muted small">Die Werte folgen den echten PDC-Preisgeldern (Welt: 2026/27, Players Championship 2026, Grand Slam, Matchplay und Grand Prix 2025, Premier League 2025, Challenge Tour 2026). Zuordnung zu den Spielnamen und Quellen stehen in CONCEPT.md. Die Preisgelder der Rangliste (Order of Merit) werden über 24 Monate gezählt.</p></section>`;
   }
 
   handleClick(e) {
@@ -170,39 +153,50 @@ export class TrainingView {
     if (act === 'menu') this.onExit();
     else if (act === 'week') this.advance(1);
     else if (act === 'weeks4') this.advance(4);
-    else if (act === 'year') this.advance(52, true);
-    else if (act === 'preset-balanced') this.setPlan(recommendedPlan(this.p));
-    else if (act === 'preset-rest') this.setPlan(Array(SLOTS_PER_WEEK).fill('rest'));
+    else if (act.startsWith('period-')) { this.period = act.slice(7); this.render(); }
+    else if (act.startsWith('kind-')) { this.kind = act.slice(5); this.render(); }
+    else if (act.startsWith('wtab-')) { this.wtab = act.slice(5); this.render(); }
+    else if (act.startsWith('wsort-')) { this.wsort = act.slice(6); this.render(); }
+    else if (act === 'player') { this.profileId = e.target.closest('[data-act]').dataset.id; this.wtab = 'players'; this.render(); }
+    else if (act === 'wev') { this.wev = e.target.closest('[data-act]').dataset.ev; this.render(); }
+    else if (act === 'tab-dashboard') { this.tab = 'dashboard'; this.render(); }
     else if (act === 'tab-training') { this.tab = 'training'; this.render(); }
+    else if (act === 'tab-inbox') { this.tab = 'inbox'; this.render(); }
     else if (act === 'tab-welt') { this.tab = 'welt'; this.render(); }
     else if (act === 'tab-kalender') { this.tab = 'kalender'; this.render(); }
+    else if (act === 'tab-finanzen') { this.tab = 'finanzen'; this.render(); }
+    else if (act === 'tab-historie') { this.tab = 'historie'; this.render(); }
+    else if (act === 'job') this.finAct((f) => setJob(f, !f.job));
+    else if (act === 'offer-ok') this.finAct((f) => acceptOffer(f, Number(e.target.closest('[data-act]').dataset.id), this.world?.week ?? this.c.week));
+    else if (act === 'offer-no') this.finAct((f) => declineOffer(f, Number(e.target.closest('[data-act]').dataset.id)));
     else if (act === 'enter') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), e.target.closest('[data-act]').dataset.ev); this.render(); }
     else if (act === 'leave') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), null); this.render(); }
+    else if (act === 'log-save') this.saveLog();
+    else if (act === 'test') this.onTest(this.c);
+    else if (act === 'short') { this.c = { ...this.c, real: { ...this.c.real, short: !this.c.real.short } }; this.persist(); this.render(); }
+    else if (act.startsWith('scale-')) {
+      const sc = this.c.scale ?? (this.world ? makeScale(this.world, this.c.player.ratings) : null);
+      if (sc) { this.c = { ...this.c, scale: { ...sc, id: act.slice(6) } }; this.persist(); this.render(); }
+    }
     else if (act === 'world-play') this.onPlayWorld(this.c);
-    else if (act === 'world-sim') this.simulate();
     else if (act.startsWith('rows-')) { this.rows = Number(act.slice(5)); this.render(); }
+    else if (act === 'drill') this.onDrill(e.target.closest('[data-act]').dataset.key, this.c);
+    else if (act === 'exhib') this.onExhibition(e.target.closest('[data-act]').dataset.id, this.c);
     else if (act === 'play') this.onPlay(this.root.querySelector('#opp').value, this.root.querySelector('#fmt').value, this.c);
   }
 
-  setPlan(plan) { this.c = { ...this.c, plan }; this.persist(); this.render(); }
-
-  // Zeitraffer hält an, sobald die Erschöpfung in den Verletzungsbereich kommt, eine Verletzung eintritt
-  // oder ein Turnierspiel des Menschen ansteht.
-  advance(n, careful = false) {
-    if (this.pending()) return;
-    let played = 0;
+  // Eine oder mehrere Wochen weiter; hält an, sobald ein Turnierspiel des Menschen ansteht.
+  advance(n) {
+    if (this.pending() || needsTest(this.c.real)) return;
     for (let i = 0; i < n; i++) {
-      const r = playWeek(this.c);
-      this.c = r.career;
-      this.last = r.report;
-      played++;
+      this.c = advanceRealWeek(this.c);
       this.persist();
       if (this.world && this.onStep) {
         const s = this.onStep(this.c);
         this.world = s.world;
+        if (s.career) this.c = s.career;
         if (s.pending) break;
       }
-      if (careful && (r.report.newInjury || r.report.fatigueAfter >= TRAINING.injuryFatigue)) break;
     }
     this.persist();
     this.render();
@@ -211,32 +205,126 @@ export class TrainingView {
   /** Offenes Turnierspiel des Menschen (aus der gespeicherten Welt) oder null. */
   pending() { return this.world ? pendingOf(this.world) : null; }
 
-  simulate() {
-    const r = this.onSimWorld(this.c);
-    this.c = r.career;
-    this.world = r.world;
-    this.persist();
-    this.render();
-  }
-
   pendingPanel() {
     const pm = this.pending();
     if (!pm) return '';
     const o = pm.opponent;
     const f = pm.fmt;
     const fmtText = f.setsToWin > 1 ? `${f.setsToWin} Gewinnsätze zu ${f.legsToWinSet} Legs${f.twoClear ? ', Entscheidungssatz mit zwei Legs Vorsprung' : ''}` : `erster auf ${f.legsToWinSet} Legs`;
-    const injured = this.p.injuredWeeks > 0;
     return `<section class="panel wide pending">
       <h3>Turnierspiel wartet: ${esc(pm.tournament)}, ${esc(pm.round)}</h3>
       <p>Du gegen <b>${esc(o.name)}</b> (${Math.floor(o.age)}, Ø ${fmt1(overall(o.ratings))}) · ${fmtText}</p>
-      <p class="muted small">Die Turnierwoche läuft erst weiter, wenn dein Spiel entschieden ist. „Simulieren“ nutzt das schnelle Modell (Druck, Verschleiß und Konstanz fließen dort nicht ein).</p>
-      <div class="actions"><button class="primary" data-act="world-play">Spielen</button><button data-act="world-sim">Simulieren</button></div>
+      <p class="muted small">Die Turnierwoche läuft erst weiter, wenn dein Spiel entschieden ist. Wirf es am Board und trage die Darts ein.</p>
+      <div class="actions"><button class="primary" data-act="world-play">Spielen</button></div>
     </section>`;
   }
 
   tabs() {
-    if (!this.world) return '';
-    return `<button class="${this.tab === 'training' ? 'primary' : ''}" data-act="tab-training">Training</button><button class="${this.tab === 'kalender' ? 'primary' : ''}" data-act="tab-kalender">Kalender</button><button class="${this.tab === 'welt' ? 'primary' : ''}" data-act="tab-welt">Welt</button>`;
+    const cash = `<span class="cash ${finOf(this.c).cash < 0 ? 'bad' : ''}" title="Kasse">${eur(finOf(this.c).cash)}</span>`;
+    const back = this.tab === 'dashboard' ? '' : '<button data-act="tab-dashboard">‹ Übersicht</button>';
+    return `${cash}${back}<button data-act="menu">Menü</button>`;
+  }
+
+  // Posteingang: offene Sponsorenangebote, Einladungen, Vertragsmeldungen
+  inboxCount() {
+    const fin = finOf(this.c);
+    return fin.offers.length + (fin.exhib ?? []).length;
+  }
+
+  nextAppointment() {
+    if (!this.world) return { head: 'Keine Welt', lines: [] };
+    const pm = this.pending();
+    if (pm) return { head: `Spiel offen: ${pm.tournament}`, lines: [`${pm.round} gegen ${pm.opponent.name}`], hot: true };
+    const cal = humanCalendar(this.world, 12);
+    const now = this.world.week;
+    const hit = cal.find((c) => c.events.some((e) => e.entered));
+    if (hit) {
+      const e = hit.events.find((x) => x.entered);
+      const when = hit.week === now ? 'diese Woche' : `in ${hit.week - now} Woche${hit.week - now > 1 ? 'n' : ''}`;
+      return { head: e.ev.name, lines: [`${when} (Woche ${hit.week}) · angemeldet`, `Kosten ${eur(eventCost(e.id))}`] };
+    }
+    const open = cal[0]?.events.filter((e) => e.ok) ?? [];
+    return { head: 'Keine Anmeldung', lines: open.length ? [`Diese Woche möglich: ${open.map((e) => e.ev.name).slice(0, 2).join(', ')}`] : ['Diese Woche kein Turnier für dich'] };
+  }
+
+  /** Weltstärke für deine Matches (core/scale.js): Auswahl und Wirkung in Match-Average. */
+  scalePanel(w, tested) {
+    if (!tested || !w) return '';
+    const sc = this.c.scale ?? makeScale(w, this.c.player.ratings);
+    const sum = scaleSummary(w, sc);
+    const chips = Object.values(SCALES).map((x) => `<button class="${sc.id === x.id ? 'primary' : ''}" data-act="scale-${x.id}">${x.name}</button>`).join('');
+    return `<section class="panel" style="margin-top:12px"><h3>Weltstärke</h3><div class="chips">${chips}</div>
+      <p class="small">${SCALES[sc.id]?.text ?? ''}</p>
+      <p class="muted small">In deinen Matches spielen die Gegner so: Weltspitze Ø ${fmt1(sum.top)}, Feldmitte Ø ${fmt1(sum.median)}, Feldrand Ø ${fmt1(sum.low)}${sc.id === 'echt' ? '' : ` (ohne Anpassung: Weltspitze Ø ${fmt1(sum.realTop)})`}. Die Welt selbst, Rangliste und Preisgelder bleiben unverändert; verbesserst du dich, rückst du nach oben.</p></section>`;
+  }
+
+  renderDashboard() {
+    const p = this.p;
+    const real = this.c.real;
+    const fin = finOf(this.c);
+    const e = estimate(real, this.c.week);
+    const test = needsTest(real);
+    const pm = this.pending();
+    const blocked = !!pm || test;
+    const w = this.world;
+    const table = w ? rankTable(w.players, w.ledger, w.week, w.cards) : [];
+    const me = table.find((r) => r.id === HUMAN_ID);
+    const rec = recordsOf(this.c.matches ?? []);
+    const agg = aggregate(select(this.c.matches ?? [], { week: this.c.week, period: 'all' }));
+    const appt = this.nextAppointment();
+    const inbox = this.inboxCount();
+    const items = [
+      ...fin.exhib?.map((o) => `Einladung: Exhibition gegen ${o.oppName} (${eur(o.fee)})`) ?? [],
+      ...fin.offers.map((o) => `Sponsor ${o.name}: ${eur(o.weekly)} pro Woche`),
+    ];
+    const form = (this.c.matches ?? []).slice(-6).map((m) => `<span class="dot ${m.won ? 'w' : 'l'}">${m.won ? 'S' : 'N'}</span>`).join('');
+    const bar = (v) => `<div class="mbar"><i style="width:${e.known ? v : 0}%"></i></div>`;
+    const lastSess = [...real.sessions].reverse().find((x) => x.kind === 'drill' || x.kind === 'practice');
+    const tile = (tab, title, body, { cls = '', badge = '' } = {}) => `<button class="dtile ${cls}" data-act="tab-${tab}"><span class="dt">${title}${badge ? ` <span class="badge">${badge}</span>` : ''}</span>${body}<span class="go">›</span></button>`;
+    this.root.innerHTML = `
+      <main class="career dash">
+        <header class="chead">
+          <div><h1>${esc(p.name)}</h1><span class="muted">${Math.floor(p.age)} Jahre · Woche ${this.c.week}</span></div>
+          <div class="actions">${this.tabs()}</div>
+        </header>
+        ${test ? `<section class="panel pending"><h3>Testphase: ${TEST_LEGS} Legs ohne Gegner</h3><p class="small">Bevor es losgeht, ermittelt die App deinen Average und deine Doppelquote. Jede Aufnahme eintippen; ohne Gegner kommt jedes Leg bis zum Finish.</p><div class="actions"><button class="primary" data-act="test">Testphase starten</button></div></section>` : ''}
+        ${pm ? `<section class="panel pending"><h3>Turnierspiel wartet: ${esc(pm.tournament)}, ${esc(pm.round)}</h3><p>Du gegen <b>${esc(pm.opponent.name)}</b> (Ø ${fmt1(overall(pm.opponent.ratings))})</p><div class="actions"><button class="primary" data-act="world-play">Spielen</button></div></section>` : ''}
+        <section class="weekbar">
+          <div><b>Woche ${this.c.week}</b><span class="muted small">${blocked ? (pm ? 'erst das Turnierspiel beenden' : 'erst die Testphase') : 'bereit'}</span></div>
+          <div class="actions"><button class="primary" data-act="week" ${blocked ? 'disabled' : ''}>Woche abschließen</button><button data-act="weeks4" ${blocked ? 'disabled' : ''}>4 Wochen</button></div>
+        </section>
+        <div class="dgrid">
+          ${tile('kalender', 'Nächster Termin', `<b class="dv ${appt.hot ? 'hot' : ''}">${esc(appt.head)}</b>${appt.lines.map((l) => `<span class="muted small">${esc(l)}</span>`).join('')}`, { cls: appt.hot ? 'hot' : '' })}
+          ${tile('inbox', 'Posteingang', `<b class="dv">${inbox ? `${inbox} neu` : 'nichts Neues'}</b>${items.slice(0, 3).map((l) => `<span class="small">${esc(l)}</span>`).join('') || '<span class="muted small">Sponsorenangebote und Einladungen erscheinen hier.</span>'}`, { badge: inbox || '' })}
+          ${tile('training', 'Meine Werte', `<div class="arow"><span>Scoring</span>${bar(p.ratings.scoring)}<b>${e.known ? Math.round(p.ratings.scoring) : '–'}</b></div><div class="arow"><span>Doppel</span>${bar(p.ratings.doubles)}<b>${e.known ? Math.round(p.ratings.doubles) : '–'}</b></div><span class="muted small">${e.known ? `Ø ${fmt1(e.avg)} · Doppel ${Math.round(e.dbl * 100)} %` : 'Testphase offen'}</span>`)}
+          ${tile('training', 'Training', `<b class="dv">${real.sessions.length} ${real.sessions.length === 1 ? 'Sitzung' : 'Sitzungen'}</b><span class="muted small">${lastSess ? `zuletzt: ${esc(lastSess.name ?? 'Training')} (Woche ${lastSess.week})` : 'Noch keine Übung'}</span><span class="small">18 Übungen · Match</span>`)}
+          ${tile('historie', 'Meine Karriere', rec.played ? `<b class="dv">${rec.won}–${rec.lost}</b><span class="small">Ø ${agg.avg ? fmt1(agg.avg) : '–'} · Doppel ${agg.dbl === null ? '–' : Math.round(agg.dbl * 100) + ' %'} · ${agg.c180}× 180</span><span class="form">${form}</span>` : '<b class="dv">–</b><span class="muted small">Noch keine Matches</span>')}
+          ${tile('welt', 'Welt', me ? `<b class="dv">Platz ${me.rank}</b><span class="small">${eur(me.money)} in 24 Monaten</span><span class="${me.tourCard ? 'up' : 'muted'} small">${me.tourCard ? 'Tourkarte' : 'keine Tourkarte'}${w.history.length ? ` · Weltmeister: ${esc(w.winners?.filter((x) => x.e === 'worlds').at(-1)?.n ?? '–')}` : ''}</span>` : '<span class="muted small">Keine Welt</span>')}
+          ${tile('finanzen', 'Finanzen', `<b class="dv ${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</b><span class="small">${fin.last ? `Letzte Woche ${fin.last.net >= 0 ? '+' : '−'}${eur(Math.abs(fin.last.net))}` : 'noch keine Abrechnung'}</span><span class="muted small">${fin.sponsors.length}/${MAX_SPONSORS} Sponsoren · Ruf ${Math.round(fin.reputation)}</span>`)}
+        </div>
+        ${this.scalePanel(w, e.known)}
+        <p class="muted small" style="margin-top:12px"><label><input type="checkbox" data-act="short" ${real.short ? 'checked' : ''}> Kurzformat: Legs und Sätze halbiert, damit ein Turnierabend machbar bleibt (die Gegner spielen weiter das volle Format).</label></p>
+      </main>`;
+  }
+
+  renderInbox() {
+    const fin = finOf(this.c);
+    const blocked = !!this.pending() || needsTest(this.c.real);
+    const offers = fin.offers.map((o) => `<li><b>${esc(o.name)}</b>: ${eur(o.weekly)} pro Woche, Titelprämie ${eur(o.bonus)}, Bedingung Weltrangliste ≤ ${o.maxRank}, ${o.length} Wochen <span class="muted">(Angebot bis Woche ${o.validUntil})</span><br><button data-act="offer-ok" data-id="${o.id}" ${fin.sponsors.length >= MAX_SPONSORS ? 'disabled' : ''}>Annehmen</button> <button class="ghost" data-act="offer-no" data-id="${o.id}">Ablehnen</button></li>`).join('');
+    const ended = fin.last?.ended?.length ? `<li class="bad">Vertrag beendet: ${fin.last.ended.map((e) => `${esc(e.name)} (${esc(e.why)})`).join(', ')}</li>` : '';
+    const news = [...(this.world?.news ?? [])].reverse().slice(0, 12).map((n) => `<li><span class="muted">W${n.week}</span> ${esc(n.text)}</li>`).join('');
+    this.root.innerHTML = `
+      <main class="career">
+        <header class="chead"><div><h1>Posteingang</h1><span class="muted">${esc(this.p.name)} · Woche ${this.c.week}</span></div><div class="actions">${this.tabs()}</div></header>
+        <div class="cgrid">
+          ${this.exhibitionPanel(blocked)}
+          <section class="panel wide"><h3>Sponsorenangebote</h3>
+            ${this.notice ? `<p class="bad small">${esc(this.notice)}</p>` : ''}
+            <ul class="log">${offers || '<li class="muted">Aktuell keine Angebote. Neue kommen etwa alle 8 Wochen, bessere mit höherem Ruf.</li>'}${ended}</ul>
+            <p class="muted small">Laufende Verträge (${fin.sponsors.length}/${MAX_SPONSORS}) siehst du unter Finanzen.</p></section>
+          <section class="panel wide"><h3>Neuigkeiten aus der Welt</h3><ul class="log">${news || '<li class="muted">Noch nichts. Meldungen zu Titeln und Karriereenden erscheinen nach dem Wochenabschluss.</li>'}</ul></section>
+        </div>
+      </main>`;
   }
 
   renderWorld() {
@@ -245,45 +333,208 @@ export class TrainingView {
     const table = rankTable(w.players, w.ledger, w.week, w.cards);
     const byId = new Map(w.players.map((x) => [x.id, x]));
     const country = (c) => COUNTRIES.find((k) => k.code === c)?.name ?? c;
-    const me = overall(p.ratings);
-    const others = w.players.filter((x) => !x.human);
-    const sRank = strengthRank(others, p.ratings);
-    const cutoff = others.map((x) => overall(x.ratings)).sort((a, b) => b - a)[TOUR_CARDS - 1];
-    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
-    const rows = table.slice(0, this.rows).map((r) => {
-      const x = byId.get(r.id);
-      return `<tr class="${x.human ? 'me' : r.tourCard ? '' : 'muted'}"><td>${r.rank}</td><td>${esc(x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td>${eur(r.money)}</td></tr>`;
-    }).join('');
-    const hist = [...w.history].reverse().slice(0, 8).map((h) => `<li>Jahr ${h.year}: <b>${esc(h.number1.name)}</b> (${eur(h.number1.money)})</li>`).join('');
-    const news = [...w.news].reverse().slice(0, 12).map((n) => `<li><span class="muted">W${n.week}</span> ${esc(n.text)}</li>`).join('');
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
+    const subs = [['oom', 'Order of Merit'], ['winner', 'Turniersieger'], ['players', 'Spieler'], ['records', 'Rekorde und Jahre']];
+    const nav = subs.map(([id, l]) => `<button class="${this.wtab === id ? 'primary' : ''}" data-act="wtab-${id}">${l}</button>`).join('');
+    const nameLink = (id, name) => (byId.has(id) ? `<button class="link" data-act="player" data-id="${id}">${esc(name)}</button>` : esc(name));
+    const titles = titleTable(w, 9999);
+    const titlesOf = new Map(titles.map((t) => [t.id, t]));
+    let body = '';
+
+    if (this.wtab === 'oom') {
+      const me = overall(p.ratings);
+      const others = w.players.filter((x) => !x.human);
+      const sRank = strengthRank(others, p.ratings);
+      const cutoff = others.map((x) => overall(x.ratings)).sort((a, b) => b - a)[TOUR_CARDS - 1];
+      const rows = table.slice(0, this.rows).map((r) => {
+        const x = byId.get(r.id);
+        return `<tr class="${x.human ? 'me' : r.tourCard ? '' : 'muted'}"><td>${r.rank}</td><td>${nameLink(x.id, x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td class="num">${eur(r.money)}</td></tr>`;
+      }).join('');
+      const race = seasonRace(w, 15).map((r) => `<tr class="${r.id === HUMAN_ID ? 'me' : ''}"><td>${r.rank}</td><td>${nameLink(r.id, r.name)}</td><td class="num">${eur(r.money)}</td></tr>`).join('');
+      body = `
+        <section class="panel wide"><h3>Dein Stand</h3>
+          <p>${esc(p.name)}: Ø <b>${fmt1(me)}</b> · Stärke-Rang <b>${sRank}</b> von ${others.length + 1} · Tourkarten-Grenze (Platz ${TOUR_CARDS} nach Stärke): Ø ${fmt1(cutoff)}${me >= cutoff ? ' <span class="up">→ stark genug für eine Tourkarte</span>' : ''}</p>
+          ${this.standing(table)}
+        </section>
+        <section class="panel wide"><h3>Order of Merit (Preisgeld der letzten 24 Monate)</h3>
+          <div class="tablewrap"><table class="stats ranking"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Preisgeld</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <div class="actions"><button data-act="rows-40" ${this.rows === 40 ? 'disabled' : ''}>Top 40</button><button data-act="rows-128" ${this.rows === 128 ? 'disabled' : ''}>Tourkarten (128)</button><button data-act="rows-9999" ${this.rows === 9999 ? 'disabled' : ''}>Alle</button></div>
+          <p class="muted small">Graue Zeilen haben keine Tourkarte (${RANK_CARDS} Plätze über das Preisgeld, bis zu 64 weitere über die Q-School). Die Premier League zählt nicht.</p>
+        </section>
+        <section class="panel wide"><h3>Rennen der Saison ${yearOf(w.week)} (Preisgeld seit Jahresbeginn)</h3>
+          <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Preisgeld</th></tr></thead><tbody>${race || '<tr><td colspan="3" class="muted">Noch kein Preisgeld in dieser Saison.</td></tr>'}</tbody></table></div></section>`;
+    } else if (this.wtab === 'winner') {
+      const evs = winnerEvents();
+      const sel = evs.find((e) => e.id === this.wev) ?? evs[0];
+      const list = winnersOf(w, sel.id, 80);
+      const chips = evs.map((e) => `<button class="${e.id === sel.id ? 'primary' : ''}" data-act="wev" data-ev="${e.id}">${esc(e.name)}</button>`).join('');
+      const counts = new Map();
+      for (const x of (w.winners ?? []).filter((x) => x.e === sel.id)) counts.set(x.id, { name: x.n, n: (counts.get(x.id)?.n ?? 0) + 1 });
+      const most = [...counts.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 5);
+      body = `
+        <section class="panel wide"><h3>Turniersieger über die Jahre</h3>
+          <div class="chips">${chips}</div>
+          <div class="tablewrap"><table class="stats"><thead><tr><th>Jahr</th><th>Woche</th><th>Sieger</th></tr></thead><tbody>${list.map((x) => `<tr class="${x.id === HUMAN_ID ? 'me' : ''}"><td>${x.year}</td><td>${x.week + 1}</td><td>${nameLink(x.id, x.name)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Noch keine Austragung seit Beginn der Aufzeichnung.</td></tr>'}</tbody></table></div>
+          ${most.length ? `<p class="small"><b>Meiste Siege:</b> ${most.map(([id, v]) => `${nameLink(id, v.name)} (${v.n})`).join(', ')}</p>` : ''}
+          <p class="muted small">Die Aufzeichnung der Sieger beginnt mit dieser Version; Turniere ab Profi-Stufe (Pro Open und höher) werden festgehalten. Amateur Open, Challenge Cup und Q-School nicht.</p></section>`;
+    } else if (this.wtab === 'players') {
+      const sorts = { rank: 'Rang', ovr: 'Stärke', age: 'Alter', titles: 'Titel' };
+      const key = { rank: (r) => r.rank, ovr: (r) => -overall(byId.get(r.id).ratings), age: (r) => byId.get(r.id).age, titles: (r) => -(titlesOf.get(r.id)?.titles ?? 0) }[this.wsort];
+      const sorted = [...table].sort((a, b) => key(a) - key(b) || a.rank - b.rank).slice(0, 50);
+      const rows = sorted.map((r) => {
+        const x = byId.get(r.id);
+        return `<tr class="${x.human ? 'me' : ''}"><td>${r.rank}</td><td>${nameLink(x.id, x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td>${titlesOf.get(x.id)?.titles ?? 0}</td><td class="num">${eur(r.money)}</td></tr>`;
+      }).join('');
+      const pr = this.profileId ? profile(w, this.profileId) : null;
+      const hh = pr ? headToHead(this.c.matches ?? []).find((e) => e.id === pr.player.id) : null;
+      const prof = pr ? `<section class="panel wide"><h3>${esc(pr.player.name)}</h3>
+        <p>${esc(country(pr.player.country))} · ${Math.floor(pr.player.age)} Jahre · Weltrang <b>${pr.rank}</b>${pr.tourCard ? ' · Tourkarte' : ''} · Stärke Ø ${fmt1(pr.ovr)}</p>
+        <p class="small">Preisgeld 24 Monate ${eur(pr.money)} · Karrieregewinn seit Aufzeichnung ${eur(pr.earn)} · Titel ${pr.titles} (davon Majors ${pr.majors})</p>
+        <p class="small muted">${Object.entries(pr.byEvent).map(([e, n]) => `${esc(EVENTS[e]?.name ?? e)} ${n}×`).join(' · ') || 'noch keine Titel'}</p>
+        ${hh ? `<p class="small"><b>Du gegen ${esc(pr.player.name)}:</b> ${hh.won}–${hh.lost}, Legs ${hh.legsFor}:${hh.legsAgainst}</p>` : pr.player.human ? '' : '<p class="muted small">Noch nicht gegeneinander gespielt.</p>'}</section>` : '';
+      body = `${prof}
+        <section class="panel wide"><h3>Spieler</h3>
+          <div class="chips">${Object.entries(sorts).map(([id, l]) => `<button class="${this.wsort === id ? 'primary' : ''}" data-act="wsort-${id}">Nach ${l}</button>`).join('')}</div>
+          <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Titel</th><th>Preisgeld 24 M.</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <p class="muted small">Die ersten 50 nach der gewählten Sortierung. Namen anklicken für das Profil. Stärke Ø = Gesamtwert aus Scoring, Doppel, Konstanz, Mental. Von den KI-Spielern gibt es keine gespielten Averages, weil ihre Spiele ergebnisbasiert gerechnet werden.</p></section>`;
+    } else {
+      const fs = fieldStats(w);
+      const earn = earnTable(w, 15).map((r, i) => `<tr><td>${i + 1}</td><td>${nameLink(r.id, r.name)}</td><td class="num">${eur(r.money)}</td></tr>`).join('');
+      const tt = titles.slice(0, 15).map((t, i) => `<tr><td>${i + 1}</td><td>${nameLink(t.id, t.name)}</td><td>${t.titles}</td><td>${t.majors}</td><td>${t.worlds}</td></tr>`).join('');
+      const hist = [...w.history].reverse().slice(0, 12).map((h) => `<tr><td>${h.year}</td><td>${esc(h.number1.name)}</td><td class="num">${eur(h.number1.money)}</td><td>${esc(w.winners?.find((x) => x.e === 'worlds' && yearOf(x.w) === h.year)?.n ?? '–')}</td></tr>`).join('');
+      const pl = (list) => list.map((x) => `${nameLink(x.id, x.name)} (${Math.floor(x.age)})`).join(', ');
+      const news = [...w.news].reverse().slice(0, 10).map((n) => `<li><span class="muted">W${n.week}</span> ${esc(n.text)}</li>`).join('');
+      body = `
+        <section class="panel wide"><h3>Karrieregewinn (seit Beginn der Aufzeichnung)</h3><div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Preisgeld</th></tr></thead><tbody>${earn || '<tr><td colspan="3" class="muted">Noch nichts.</td></tr>'}</tbody></table></div></section>
+        <section class="panel wide"><h3>Meiste Titel</h3><div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Titel</th><th>Majors</th><th>WM</th></tr></thead><tbody>${tt || '<tr><td colspan="5" class="muted">Noch keine Titel.</td></tr>'}</tbody></table></div><p class="muted small">Zählt Siege ab Pro Open; Majors sind WM, Grand Slam, Matchplay und Liga.</p></section>
+        <section class="panel wide"><h3>Nummer 1 und Weltmeister der Jahre</h3><div class="tablewrap"><table class="stats"><thead><tr><th>Jahr</th><th>Nummer 1</th><th>Preisgeld</th><th>Weltmeister</th></tr></thead><tbody>${hist || '<tr><td colspan="4" class="muted">Erste Jahreswertung nach 52 Wochen.</td></tr>'}</tbody></table></div></section>
+        <section class="panel wide"><h3>Das Feld</h3>
+          <p class="small">${fs.count} aktive Spieler · Durchschnittsalter ${fmt1(fs.meanAge)} · mittlere Stärke Ø ${fmt1(fs.meanOvr)}</p>
+          <p class="small"><b>Stärkste:</b> ${pl(fs.strongest)}</p>
+          <p class="small"><b>Jüngste:</b> ${pl(fs.youngest)}</p>
+          <p class="small"><b>Älteste:</b> ${pl(fs.oldest)}</p>
+          <p class="small"><b>Länder in den Top 128:</b> ${fs.countries.map(([c, n]) => `${esc(country(c))} ${n}`).join(' · ')}</p></section>
+        <section class="panel wide"><h3>Nachrichten</h3><ul class="log">${news || '<li class="muted">Noch nichts passiert.</li>'}</ul></section>`;
+    }
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
-          <div><h1>Welt</h1><span class="muted">Woche ${w.week} · ${w.players.length} aktive Spieler · Rangliste = Preisgeld der letzten 24 Monate</span></div>
-          <div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div>
+          <div><h1>Welt</h1><span class="muted">Woche ${w.week} · Saison ${yearOf(w.week)} · ${w.players.length} aktive Spieler</span></div>
+          <div class="actions">${this.tabs()}</div>
         </header>
+        <div class="chips wnav">${nav}</div>
+        <div class="cgrid">${body}</div>
+      </main>`;
+  }
+
+  finAct(fn) {
+    try { this.c = { ...this.c, fin: fn(finOf(this.c)) }; } catch (err) { this.notice = err.message; }
+    this.persist();
+    this.render();
+  }
+
+  renderFinance() {
+    const fin = finOf(this.c);
+    const last = fin.last;
+    const sponsors = fin.sponsors.map((s) => `<li><b>${esc(s.name)}</b>: ${eur(s.weekly)} pro Woche, Titelprämie ${eur(s.bonus)}, nur solange du Weltrangliste ≤ ${s.maxRank} hältst (bis Woche ${s.until})</li>`).join('');
+    const items = last ? last.items.map((i) => `<li class="${i.amount < 0 ? 'bad' : 'up'}">${i.amount < 0 ? '−' : '+'}${eur(Math.abs(i.amount))} <span class="muted">${esc(i.label)}</span></li>`).join('') : '';
+    this.root.innerHTML = `
+      <main class="career">
+        <header class="chead"><div><h1>Finanzen</h1><span class="muted">${esc(this.p.name)} · Ruf ${Math.round(fin.reputation)}/100</span></div><div class="actions">${this.tabs()}</div></header>
         <div class="cgrid">
           <section class="panel wide">
-            <h3>Deine Stärke im Vergleich</h3>
-            <p>${esc(p.name)}: Ø <b>${fmt1(me)}</b> · Stärke-Rang <b>${sRank}</b> von ${others.length + 1} · Tourkarten-Grenze (Platz ${TOUR_CARDS} nach Stärke): Ø ${fmt1(cutoff)}${me >= cutoff ? ' <span class="up">→ Du bist stark genug für die Tourkarte.</span>' : ''}</p>
-            ${this.standing(table)}
+            <h3>Kasse: <span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span></h3>
+            ${fin.cash < 0 ? '<p class="bad">Pleite: kostenpflichtige Turniere sind gesperrt, bis die Kasse wieder im Plus ist. Nebenjob, günstige Turniere und Preisgeld bringen dich zurück.</p>' : ''}
+            <p class="muted small">Fixkosten pro Woche: ${eur(weeklyCost(fin))} (Lebenshaltung ${eur(LIVING)}). Insgesamt gewonnen: Preisgeld ${eur(fin.totals.prize)}, Sponsoren ${eur(fin.totals.sponsor)}, Exhibitions ${eur(fin.totals.exhib ?? 0)}, Nebenjob ${eur(fin.totals.job)}; ausgegeben ${eur(fin.totals.spent)}.</p>
+            ${last ? `<p class="small"><b>Letzte Woche:</b> ${last.net >= 0 ? '+' : '−'}${eur(Math.abs(last.net))}</p><ul class="log">${items}</ul>` : '<p class="muted small">Noch keine Abrechnung: sie läuft nach jeder gespielten Woche.</p>'}
+            ${last?.forcedJob ? '<p class="bad small">Die Kasse war leer: du arbeitest wieder nebenher.</p>' : ''}
+            ${last?.ended?.length ? `<p class="bad small">Vertrag beendet: ${last.ended.map((e) => `${esc(e.name)} (${esc(e.why)})`).join(', ')}</p>` : ''}
+          </section>
+          <section class="panel">
+            <h3>Nebenjob</h3>
+            <p class="small">${fin.job ? `Du arbeitest nebenher: +${eur(JOB_PAY)} pro Woche.` : 'Du bist Vollzeit-Spieler: kein Zusatzeinkommen, mehr Zeit zum Üben und Spielen.'}</p>
+            <div class="actions"><button data-act="job">${fin.job ? 'Job kündigen' : 'Wieder arbeiten'}</button></div>
           </section>
           <section class="panel wide">
-            <h3>Weltrangliste</h3>
-            <table class="stats ranking"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Preisgeld 24 Mon.</th></tr></thead><tbody>${rows}</tbody></table>
-            <div class="actions"><button data-act="rows-40" ${this.rows === 40 ? 'disabled' : ''}>Top 40</button><button data-act="rows-128" ${this.rows === 128 ? 'disabled' : ''}>Tourkarten (128)</button><button data-act="rows-9999" ${this.rows > 128 ? 'disabled' : ''}>Alle</button></div>
-            <p class="muted small">Graue Zeilen haben keine Tourkarte (${RANK_CARDS} Plätze über das Preisgeld, bis zu 16 weitere über die Q-School).</p>
+            <h3>Sponsoren (${fin.sponsors.length}/${MAX_SPONSORS})</h3>
+            <ul class="log">${sponsors || '<li class="muted">Keine Verträge.</li>'}</ul>
+            <p class="small">${fin.offers.length ? `${fin.offers.length} Angebot${fin.offers.length > 1 ? 'e' : ''} im <button data-act="tab-inbox">Posteingang öffnen</button>.` : 'Keine offenen Angebote.'}</p>
           </section>
-          <section class="panel"><h3>Nachrichten</h3><ul class="log">${news || '<li class="muted">Noch nichts passiert.</li>'}</ul></section>
-          <section class="panel"><h3>Nummer 1 der Jahre</h3><ul class="log">${hist || '<li class="muted">Erste Jahreswertung nach 52 Wochen.</li>'}</ul></section>
         </div>
       </main>`;
+  }
+
+  renderHistory() {
+    const matches = this.c.matches ?? [];
+    const rec = recordsOf(matches);
+    const h2h = headToHead(matches);
+    const titles = titlesOf(this.world?.results);
+    const trend = trendOf(this.c.real, matches);
+    const avgChart = lineChart({ title: 'Verlauf des geschätzten Averages', minSpan: 12, points: trend.points.map((p) => ({ week: p.week, v: p.avg })), dots: trend.dots.map((d) => ({ week: d.week, v: d.avg, won: d.won, label: `Woche ${d.week}: Ø ${fmt1(d.avg)} (${d.won ? 'Sieg' : 'Niederlage'})` })) });
+    const dblChart = lineChart({ title: 'Verlauf der geschätzten Doppelquote', minSpan: 0.1, fmt: (v) => `${(v * 100).toFixed(1).replace('.', ',')} %`, points: trend.points.map((p) => ({ week: p.week, v: p.dbl })) });
+    const rows = h2h.slice(0, 12).map((e) => `<tr><td>${esc(e.name)}${e.rival ? ' <span class="tag">Rivale</span>' : ''}</td><td>${e.played}</td><td>${e.won}–${e.lost}</td><td>${e.legsFor}:${e.legsAgainst}</td><td>${e.form}</td></tr>`).join('');
+    const list = recent(matches, 12).map((m) => `<li><span class="muted">W${m.week}</span> <b class="${m.won ? 'up' : 'bad'}">${m.won ? 'S' : 'N'}</b> ${esc(m.name)} ${m.legs[0]}:${m.legs[1]}${m.ev ? ` <span class="muted small">${esc(m.ev)}${m.round ? `, ${esc(m.round)}` : ''}${m.friendly ? ', Trainingsmatch' : ''}</span>` : m.friendly ? ' <span class="muted small">Trainingsmatch</span>' : ''}${m.avg !== undefined ? ` <span class="muted small">Ø ${fmt1(m.avg)}</span>` : ''}</li>`).join('');
+    this.root.innerHTML = `
+      <main class="career">
+        <header class="chead"><div><h1>Meine Karriere</h1><span class="muted">${esc(this.p.name)} · Woche ${this.c.week}</span></div><div class="actions">${this.tabs()}</div></header>
+        <div class="cgrid">
+          ${this.statsPanel(matches)}
+          ${this.seasonPanel(matches)}
+          ${`<section class="panel"><h3>Average (geschätzt)</h3>${avgChart}<p class="muted small">Linie: Schätzwert aus allen Würfen, neuere zählen mehr. ● Sieg, ○ Niederlage: Average im einzelnen Match.</p></section>
+          <section class="panel"><h3>Doppelquote (geschätzt)</h3>${dblChart}<p class="muted small">Treffer je Doppelversuch. Mit wenigen Versuchen schwankt der Wert stark.</p></section>`}
+          <section class="panel wide"><h3>Bilanz gegen Gegner</h3>
+            ${rows ? `<table class="stats"><thead><tr><th>Gegner</th><th>Duelle</th><th>S–N</th><th>Legs</th><th>Form</th></tr></thead><tbody>${rows}</tbody></table><p class="muted small">Rivale: ab ${3} Duellen. Form: die letzten fünf Duelle (S Sieg, N Niederlage), älteste links.</p>` : '<p class="muted small">Noch keine Duelle.</p>'}</section>
+          <section class="panel wide"><h3>Letzte Matches</h3><ul class="log">${list || '<li class="muted">Noch keine.</li>'}</ul></section>
+          ${titles.length ? `<section class="panel wide"><h3>Titel</h3><ul class="log">${titles.slice(-12).reverse().map((t) => `<li><span class="muted">W${t.week}</span> <b>${esc(t.name)}</b>${t.prize ? `, ${eur(t.prize)}` : ''}</li>`).join('')}</ul></section>` : ''}
+        </div>
+      </main>`;
+  }
+
+  // Kennzahlen für einen Zeitraum und eine Matchart, mit Vergleich zum vorherigen gleich langen Zeitraum
+  statsPanel(matches) {
+    const week = this.c.week;
+    const sel = select(matches, { week, period: this.period, kind: this.kind });
+    const a = aggregate(sel);
+    const comparable = PERIODS.find((x) => x.id === this.period)?.weeks || this.period === 'season';
+    const prev = comparable ? aggregate(select(matches, { week, period: this.period, kind: this.kind, previous: true })) : null;
+    const d = prev ? delta(a, prev) : null;
+    const n1 = (v) => (v === null ? '–' : fmt1(v));
+    const pct = (v) => (v === null ? '–' : `${(v * 100).toFixed(1).replace('.', ',')} %`);
+    const arrow = (v, scale = 1, unit = '') => (v === null || d === null ? '' : `<em class="${v >= 0 ? 'up' : 'bad'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v * scale).toFixed(1).replace('.', ',')}${unit} zum Zeitraum davor</em>`);
+    const t = (label, value, sub = '') => `<div class="tile"><span>${label}</span><b>${value}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
+    const chips = (list, cur, prefix) => list.map((x) => `<button class="${x.id === cur ? 'primary' : ''}" data-act="${prefix}-${x.id}">${x.label}</button>`).join('');
+    const note = a.withThrows < a.matches ? `${a.matches - a.withThrows} Match${a.matches - a.withThrows > 1 ? 'es' : ''} ohne gespeicherte Würfe` : '';
+    const f3note = a.known && a.known < a.withThrows ? `aus ${a.known} von ${a.withThrows} Matches` : '';
+    return `<section class="panel wide"><h3>Meine Statistik</h3>
+      <div class="chips">${chips(PERIODS, this.period, 'period')}</div>
+      <div class="chips">${chips(KINDS, this.kind, 'kind')}</div>
+      <div class="tiles">
+        ${t('Matches', a.matches, `${a.won} Siege · ${a.lost} Niederlagen${a.winRate !== null ? ` · ${Math.round(a.winRate * 100)} %` : ''}`)}
+        ${t('Average', n1(a.avg), arrow(d?.avg))}
+        ${t('Doppelquote', pct(a.dbl), a.tries ? `${a.hits} / ${a.tries}${d?.dbl != null ? ' ' + arrow(d.dbl, 100, ' Pkt.') : ''}` : '')}
+        ${t('180er', a.c180, `140+: ${a.c140} · 100+: ${a.c100}`)}
+        ${t('First 3 Darts Ø', n1(a.first3), `erste Aufnahme je Leg${f3note ? ' · ' + f3note : ''}${arrow(d?.first3)}`)}
+        ${t('First 9 Darts Ø', n1(a.first9), `erste 3 Aufnahmen je Leg${arrow(d?.first9)}`)}
+        ${t('Höchstes Finish', a.highestFinish ?? '–')}
+        ${t('Bestes Leg', a.bestLeg ? `${a.bestLeg} Darts` : '–')}
+        ${t('Legs', `${a.legsFor}:${a.legsAgainst}`, a.legsFor + a.legsAgainst ? `${Math.round((a.legsFor / (a.legsFor + a.legsAgainst)) * 100)} % gewonnen` : '')}
+      </div>
+      ${sel.length ? '' : '<p class="muted small">In diesem Zeitraum gibt es keine Matches.</p>'}
+      <p class="muted small">Die Werte kommen aus den eingetippten Aufnahmen deiner Matches (Turnier, Exhibition, Trainingsmatch), nicht aus Übungen. ${note}${a.matches && !a.known ? ' First 3/First 9 gibt es erst für Matches ab dieser Version.' : ''} Average = Punkte ÷ Darts × 3; First 3 = Mittel der ersten Aufnahme eines Legs, First 9 = Mittel der ersten drei Aufnahmen (Darts × 3).</p></section>`;
+  }
+
+  seasonPanel(matches) {
+    const rows = bySeason(matches, this.kind);
+    if (!rows.length) return '';
+    const n1 = (v) => (v === null ? '–' : fmt1(v));
+    const pct = (v) => (v === null ? '–' : `${Math.round(v * 100)} %`);
+    return `<section class="panel wide"><h3>Saison für Saison</h3><div class="tablewrap"><table class="stats"><thead><tr><th>Saison</th><th>Matches</th><th>S–N</th><th>Ø</th><th>Doppel</th><th>180er</th><th>First 3</th><th>First 9</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.season}</td><td>${r.matches}</td><td>${r.won}–${r.lost}</td><td>${n1(r.avg)}</td><td>${pct(r.dbl)}</td><td>${r.c180}</td><td>${n1(r.first3)}</td><td>${n1(r.first9)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">Eine Saison = 52 Wochen. Es gilt die oben gewählte Matchart.</p></section>`;
   }
 
   standing(table) {
     const me = table.find((r) => r.id === HUMAN_ID);
     if (!me) return '';
-    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
     const q = this.world.qualified.includes(HUMAN_ID);
     const until = this.world.cards[HUMAN_ID];
     return `<p>Weltrangliste: Platz <b>${me.rank}</b> (${eur(me.money)}) · ${me.tourCard ? `<span class="up">Tourkarte${me.rank > RANK_CARDS && until ? ` (Q-School, bis Woche ${until})` : ''}</span>` : 'keine Tourkarte'}${q ? ' · <span class="up">für die WM qualifiziert</span>' : ''}</p>`;
@@ -294,34 +545,36 @@ export class TrainingView {
     const table = rankTable(w.players, w.ledger, w.week, w.cards);
     const cal = humanCalendar(w, 10);
     const p = this.p;
-    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} €`;
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
     const rows = cal.map((c) => {
       const items = c.events.map((e) => {
         const tier = TIER_NAMES[e.ev.tier];
+        const cost = eventCost(e.id);
+        const afford = canAfford(finOf(this.c), e.id);
         const btn = e.entered
           ? `<span class="up">✓ angemeldet</span> <button data-act="leave" data-week="${c.week}">Abmelden</button>`
-          : e.ok ? `<button data-act="enter" data-week="${c.week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${esc(e.reason)}</span>`;
-        return `<li class="${e.ok ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${tier} · ${e.ev.size} Plätze · ${esc(e.ev.entry)}</span><br><span class="muted small">Modus: ${esc(describeFormat(e.ev))}</span><br>${btn}</li>`;
+          : e.ok && afford ? `<button data-act="enter" data-week="${c.week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${e.ok ? `zu wenig Geld (kostet ${eur(cost)})` : esc(e.reason)}</span>`;
+        return `<li class="${e.ok ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${tier} · ${e.ev.size} Plätze · ${esc(e.ev.entry)}${cost ? ` · Kosten ${eur(cost)}` : ''}</span><br><span class="muted small">Modus: ${esc(describeFormat(e.ev))}</span><br>${btn}</li>`;
       }).join('');
       return `<tr><td class="nowrap">${c.week === w.week ? '<b>diese Woche</b>' : `Woche ${c.week}`}<br><span class="muted small">Jahr ${Math.floor(c.week / 52) + 1}, KW ${c.yearWeek + 1}</span></td><td><ul class="log">${items}</ul></td></tr>`;
     }).join('');
-    const results = [...w.results].reverse().filter((r) => r.human || r.tier >= 2).slice(0, 14).map((r) => `<li><span class="muted">W${r.week}</span> <b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ` (${r.survivors} Qualifizierte)`}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
+    const results = [...w.results].reverse().filter((r) => r.human || r.tier >= 2).slice(0, 14).map((r) => `<li><span class="muted">W${r.week}</span> <b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ` (${r.survivors} ${r.id === 'qschool' ? 'Tourkarten' : 'Qualifizierte'})`}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
           <div><h1>Turnierkalender</h1><span class="muted">${esc(p.name)} · Woche ${w.week}</span></div>
-          <div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div>
+          <div class="actions">${this.tabs()}</div>
         </header>
         <div class="cgrid">
           <section class="panel wide">
             <h3>Dein Stand</h3>
             ${this.standing(table)}
-            ${p.injuredWeeks > 0 ? `<p class="bad small">Verletzt (noch ${p.injuredWeeks} Wochen): du kannst nicht starten, Anmeldungen verfallen.</p>` : ''}
-            <p class="muted small">Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst oder simulierst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 jedes Jahres).</p>
+            <p class="muted small">Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 und 28 jedes Jahres).</p>
           </section>
           <section class="panel wide"><h3>Nächste Wochen</h3>
             <table class="stats cal"><tbody>${rows}</tbody></table>
           </section>
+          ${this.prizePanel()}
           <section class="panel wide"><h3>Letzte Ergebnisse</h3><ul class="log">${results || '<li class="muted">Noch keine Ergebnisse.</li>'}</ul></section>
         </div>
       </main>`;

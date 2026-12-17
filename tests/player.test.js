@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { createRng } from '../src/core/rng.js';
 import {
   ATTRS, createPlayer, advanceWeek, simulateWeeks, defaultPlan, validatePlan, trainingBreakdown, ageFactor, talentFactor,
-  fatigueFactor, headroomFactor, decayPerWeek, cumulativeDecay, makeAging, DEFAULT_AGING, agingOf, injuryChance, energyOf, toMatchPlayer, overall, applyMatchFatigue,
-  applyMatchExperience, TRAINING, NEUTRAL_TRAITS, makeTraits, traitsOf, capOf, learningAge, recommendedPlan, adaptivePlan,
+  fatigueFactor, headroomFactor, decayPerWeek, cumulativeDecay, makeAging, DEFAULT_AGING, agingOf, injuryChance, energyOf, toMatchPlayer, overall, 
+  TRAINING, NEUTRAL_TRAITS, makeTraits, traitsOf, capOf, learningAge, adaptivePlan,
 } from '../src/core/player.js';
 import { Match, FORMATS } from '../src/core/match.js';
 
@@ -116,12 +116,6 @@ describe('Erschöpfung und Verletzung', () => {
     const { reports } = simulateWeeks(young(NEUTRAL), defaultPlan(), 104, 3);
     expect(Math.max(...reports.map((r) => r.fatigueAfter))).toBeLessThan(5);
   });
-  it('Ein Match pro Woche zusätzlich zum Standardplan staut Erschöpfung auf (Zielkonflikt)', () => {
-    let p = young();
-    const rng = createRng(2);
-    for (let i = 0; i < 12; i++) p = applyMatchFatigue(advanceWeek(p, defaultPlan(), rng).player, 12);
-    expect(p.fatigue).toBeGreaterThan(30);
-  });
   it('Verletzungsrisiko: 0 bis Schwelle, steigt danach, höher bei Älteren', () => {
     expect(injuryChance(70)).toBe(0);
     expect(injuryChance(85)).toBeGreaterThan(0);
@@ -145,11 +139,6 @@ describe('Erschöpfung und Verletzung', () => {
     const moderate = count(defaultPlan());
     expect(moderate).toBe(0);
     expect(hard).toBeGreaterThan(20);
-  });
-  it('Match: Erschöpfung wächst mit Legs, bleibt in 0–100', () => {
-    const p = young();
-    expect(applyMatchFatigue(p, 10).fatigue).toBeGreaterThan(applyMatchFatigue(p, 3).fatigue);
-    expect(applyMatchFatigue({ ...p, fatigue: 99 }, 50).fatigue).toBe(100);
   });
 });
 
@@ -239,15 +228,6 @@ describe('Erfahrung', () => {
   const base = young();
   const strong = { scoring: 90, doubles: 85, consistency: 80, mental: 80 };
   const weak = { scoring: 20, doubles: 20, consistency: 20, mental: 20 };
-  it('Stärkere Gegner geben mehr Erfahrung als schwächere', () => {
-    expect(applyMatchExperience(base, strong, false).experience).toBeGreaterThan(applyMatchExperience(base, weak, false).experience);
-  });
-  it('Sieg gibt 20 % extra; Erfahrung bleibt in 0–100', () => {
-    const l = applyMatchExperience(base, strong, false).experience;
-    const w = applyMatchExperience(base, strong, true).experience;
-    expect(w).toBeCloseTo(l * 1.2, 10);
-    expect(applyMatchExperience({ ...base, experience: 99.9 }, strong, true).experience).toBe(100);
-  });
   it('Overall gewichtet Scoring am stärksten', () => {
     expect(overall({ scoring: 80, doubles: 50, consistency: 50, mental: 50 })).toBeGreaterThan(overall({ scoring: 50, doubles: 80, consistency: 50, mental: 50 }));
   });
@@ -300,80 +280,11 @@ describe('Karrierebogen (Spielbarkeit)', () => {
   });
 });
 
-import { createCareer, playWeek, applyMatchResult, weekRng } from '../src/core/player.js';
+import { weekRng } from '../src/core/player.js';
 
 describe('Entwicklungs-Spielstand', () => {
-  it('createCareer ist aus dem Seed reproduzierbar; Werte liegen unter dem Potenzial', () => {
-    expect(createCareer({ seed: 5 })).toEqual(createCareer({ seed: 5 }));
-    for (let s = 1; s <= 80; s++) {
-      const c = createCareer({ seed: s });
-      expect(c.player.talent).toBeGreaterThanOrEqual(40);
-      expect(c.player.talent).toBeLessThanOrEqual(100);
-      for (const a of ATTRS) expect(c.player.ratings[a]).toBeLessThanOrEqual(c.player.potential + 1e-9);
-    }
-  });
-  it('normal: Talent 40–90, Start mit 18, Startniveau steigt mit dem Talent', () => {
-    const cs = Array.from({ length: 200 }, (_, i) => createCareer({ seed: i + 1, archetype: 'normal' }));
-    for (const c of cs) { expect(c.player.talent).toBeLessThanOrEqual(90); expect(c.player.age).toBe(18); }
-    const avgStart = (f) => { const x = cs.filter(f); return x.reduce((a, c) => a + overall(c.player.ratings), 0) / x.length; };
-    expect(avgStart((c) => c.player.talent >= 80)).toBeGreaterThan(avgStart((c) => c.player.talent <= 50) + 5);
-  });
-  it('Wunderkind (wie Littler): mit 17 schon Weltspitze, Potenzial ≥ 97, mit 19 über 85', () => {
-    for (let s = 1; s <= 30; s++) {
-      let c = createCareer({ seed: s, archetype: 'prodigy' });
-      expect(c.player.age).toBe(17);
-      expect(c.player.talent).toBeGreaterThanOrEqual(95);
-      expect(c.player.potential).toBeGreaterThanOrEqual(97);
-      expect(overall(c.player.ratings)).toBeGreaterThan(78);
-      for (let w = 0; w < 104; w++) c = playWeek(c).career;
-      expect(overall(c.player.ratings)).toBeGreaterThan(85);
-    }
-  });
-  it('zufällige Wahl: Wunderkinder selten (1–6 %), bei gleichem Seed stabil', () => {
-    let n = 0;
-    for (let s = 1; s <= 2000; s++) if (createCareer({ seed: s }).archetype === 'prodigy') n++;
-    expect(n / 2000).toBeGreaterThan(0.01);
-    expect(n / 2000).toBeLessThan(0.06);
-  });
-  it('Normalspieler erreicht mit 18 nicht die Weltspitze', () => {
-    for (let s = 1; s <= 200; s++) expect(overall(createCareer({ seed: s, archetype: 'normal' }).player.ratings)).toBeLessThan(60);
-  });
-  it('playWeek: Woche zählt hoch, Eingabe bleibt unverändert, Log wächst', () => {
-    const c = createCareer({ seed: 3 });
-    const snap = JSON.stringify(c);
-    const { career, report } = playWeek(c);
-    expect(JSON.stringify(c)).toBe(snap);
-    expect(career.week).toBe(1);
-    expect(career.log).toHaveLength(1);
-    expect(report.units).toBe(5);
-  });
   it('Wochenzufall hängt nur an (Seed, Woche): gleiche Woche = gleiche Zahl, andere Woche = andere', () => {
     expect(weekRng(9, 4).next()).toBe(weekRng(9, 4).next());
     expect(weekRng(9, 4).next()).not.toBe(weekRng(9, 5).next());
-  });
-  it('52 Wochen am Stück = 52 einzelne Wochen mit Zwischenspeichern (JSON-Rundlauf)', () => {
-    let a = createCareer({ seed: 8 });
-    let b = createCareer({ seed: 8 });
-    for (let i = 0; i < 52; i++) {
-      a = playWeek(a).career;
-      b = playWeek(JSON.parse(JSON.stringify(b))).career;
-    }
-    expect(b).toEqual(a);
-  });
-  it('Log behält höchstens zwei Jahre', () => {
-    let c = createCareer({ seed: 1 });
-    for (let i = 0; i < 120; i++) c = playWeek(c).career;
-    expect(c.log).toHaveLength(104);
-    expect(c.log.at(-1).week).toBe(120);
-  });
-  it('Match gegen Stärkeren: mehr Erfahrung und Erschöpfung wächst mit der Dauer', () => {
-    const c = createCareer({ seed: 2 });
-    const top = { scoring: 95, doubles: 90, consistency: 88, mental: 90 };
-    const low = { scoring: 20, doubles: 20, consistency: 20, mental: 20 };
-    const a = applyMatchResult(c, { legsPlayed: 8, opponentRatings: top, won: false });
-    const b = applyMatchResult(c, { legsPlayed: 8, opponentRatings: low, won: false });
-    expect(a.player.experience).toBeGreaterThan(b.player.experience);
-    expect(applyMatchResult(c, { legsPlayed: 15, opponentRatings: low, won: true }).player.fatigue).toBeGreaterThan(a.player.fatigue);
-    expect(c.player.experience).toBe(0);
   });
 });

@@ -94,3 +94,40 @@ describe('Quicksim ↔ volle Wurfsimulation (Abweichung)', () => {
     expect(matchWinProb([P({ scoring: 90, doubles: 85 }), P({ scoring: 55, doubles: 50 })], LEGS7)).toBeGreaterThan(0.9);
   });
 });
+
+describe('Persönliche Abweichungen (Druck, Verschleiß, Frische)', () => {
+  const R = (stamina = 70) => ({ scoring: 70, doubles: 70, consistency: 70, mental: 70, stamina, checkout: 70 });
+  const style = { scoringTarget: 20, favDouble: 16, aggression: 0.6 };
+  const mk = (o, ratings) => ({ id: 'x', name: 'x', ratings, style, formTrend: 0, ...o });
+  it('Big-Match-Spieler schlägt Nervösen gleicher Stärke, in der Größenordnung der vollen Simulation (±6 Punkte)', () => {
+    const a = mk({ pressureFactor: 0.7 }, R());
+    const b = mk({ pressureFactor: 1.4 }, R());
+    const fmt = { setsToWin: 1, legsToWinSet: 5 };
+    const full = fullWinRate(a, b, fmt, 600).win;
+    const quick = quickWinRate(a, b, fmt, 6000).win;
+    expect(quick).toBeGreaterThan(0.51);
+    expect(Math.abs(quick - full)).toBeLessThan(0.06);
+  });
+  it('geringer Verschleiß ist bei langen Matches mit schwacher Ausdauer ein Vorteil, nahe an der vollen Simulation', () => {
+    const a = mk({ wear: 0.8 }, R(40));
+    const b = mk({ wear: 1.3 }, R(40));
+    const fmt = { setsToWin: 1, legsToWinSet: 10 };
+    const full = fullWinRate(a, b, fmt, 600).win;
+    const quick = quickWinRate(a, b, fmt, 6000).win;
+    expect(quick).toBeGreaterThan(0.52);
+    expect(Math.abs(quick - full)).toBeLessThan(0.06);
+  });
+  it('ohne Abweichungen (Faktor 1, frisch) ändert sich nichts: Kalibrierung bleibt', () => {
+    const a = mk({}, R());
+    const b = mk({}, { ...R(), scoring: 66 });
+    const p = quickWinRate(a, b, { setsToWin: 1, legsToWinSet: 5 }, 8000).win;
+    const sym = quickWinRate(b, a, { setsToWin: 1, legsToWinSet: 5 }, 8000).win;
+    expect(p + sym).toBeGreaterThan(0.97);
+    expect(p + sym).toBeLessThan(1.03);
+  });
+  it('Erschöpfung zählt: ein müder Spieler (Frische 40) verliert gegen einen frischen gleicher Stärke', () => {
+    const fresh = mk({ fatigue: 0 }, R());
+    const tired = mk({ fatigue: 60 }, R());
+    expect(quickWinRate(fresh, tired, { setsToWin: 1, legsToWinSet: 5 }, 6000).win).toBeGreaterThan(0.6);
+  });
+});
