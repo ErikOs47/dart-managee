@@ -10,6 +10,7 @@ import { estimate, practiceSession, recordSession, advanceRealWeek, needsTest, T
 import { recordsOf, headToHead, recent, titlesOf, trendOf } from '../core/history.js';
 import { PERIODS, KINDS, select, aggregate, bySeason, delta, seasonOf } from '../core/mystats.js';
 import { winnerEvents, winnersOf, titleTable, earnTable, seasonRace, profile, fieldStats, yearOf } from '../core/worldstats.js';
+import { SCALES, makeScale, scaleSummary } from '../core/scale.js';
 import { lineChart } from './chart.js';
 import { esc, fmt1 } from './dom.js';
 
@@ -173,6 +174,10 @@ export class TrainingView {
     else if (act === 'log-save') this.saveLog();
     else if (act === 'test') this.onTest(this.c);
     else if (act === 'short') { this.c = { ...this.c, real: { ...this.c.real, short: !this.c.real.short } }; this.persist(); this.render(); }
+    else if (act.startsWith('scale-')) {
+      const sc = this.c.scale ?? (this.world ? makeScale(this.world, this.c.player.ratings) : null);
+      if (sc) { this.c = { ...this.c, scale: { ...sc, id: act.slice(6) } }; this.persist(); this.render(); }
+    }
     else if (act === 'world-play') this.onPlayWorld(this.c);
     else if (act.startsWith('rows-')) { this.rows = Number(act.slice(5)); this.render(); }
     else if (act === 'drill') this.onDrill(e.target.closest('[data-act]').dataset.key, this.c);
@@ -242,6 +247,17 @@ export class TrainingView {
     return { head: 'Keine Anmeldung', lines: open.length ? [`Diese Woche möglich: ${open.map((e) => e.ev.name).slice(0, 2).join(', ')}`] : ['Diese Woche kein Turnier für dich'] };
   }
 
+  /** Weltstärke für deine Matches (core/scale.js): Auswahl und Wirkung in Match-Average. */
+  scalePanel(w, tested) {
+    if (!tested || !w) return '';
+    const sc = this.c.scale ?? makeScale(w, this.c.player.ratings);
+    const sum = scaleSummary(w, sc);
+    const chips = Object.values(SCALES).map((x) => `<button class="${sc.id === x.id ? 'primary' : ''}" data-act="scale-${x.id}">${x.name}</button>`).join('');
+    return `<section class="panel" style="margin-top:12px"><h3>Weltstärke</h3><div class="chips">${chips}</div>
+      <p class="small">${SCALES[sc.id]?.text ?? ''}</p>
+      <p class="muted small">In deinen Matches spielen die Gegner so: Weltspitze Ø ${fmt1(sum.top)}, Feldmitte Ø ${fmt1(sum.median)}, Feldrand Ø ${fmt1(sum.low)}${sc.id === 'echt' ? '' : ` (ohne Anpassung: Weltspitze Ø ${fmt1(sum.realTop)})`}. Die Welt selbst, Rangliste und Preisgelder bleiben unverändert; verbesserst du dich, rückst du nach oben.</p></section>`;
+  }
+
   renderDashboard() {
     const p = this.p;
     const real = this.c.real;
@@ -286,6 +302,7 @@ export class TrainingView {
           ${tile('welt', 'Welt', me ? `<b class="dv">Platz ${me.rank}</b><span class="small">${eur(me.money)} in 24 Monaten</span><span class="${me.tourCard ? 'up' : 'muted'} small">${me.tourCard ? 'Tourkarte' : 'keine Tourkarte'}${w.history.length ? ` · Weltmeister: ${esc(w.winners?.filter((x) => x.e === 'worlds').at(-1)?.n ?? '–')}` : ''}</span>` : '<span class="muted small">Keine Welt</span>')}
           ${tile('finanzen', 'Finanzen', `<b class="dv ${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</b><span class="small">${fin.last ? `Letzte Woche ${fin.last.net >= 0 ? '+' : '−'}${eur(Math.abs(fin.last.net))}` : 'noch keine Abrechnung'}</span><span class="muted small">${fin.sponsors.length}/${MAX_SPONSORS} Sponsoren · Ruf ${Math.round(fin.reputation)}</span>`)}
         </div>
+        ${this.scalePanel(w, e.known)}
         <p class="muted small" style="margin-top:12px"><label><input type="checkbox" data-act="short" ${real.short ? 'checked' : ''}> Kurzformat: Legs und Sätze halbiert, damit ein Turnierabend machbar bleibt (die Gegner spielen weiter das volle Format).</label></p>
       </main>`;
   }

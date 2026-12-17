@@ -7,6 +7,7 @@ import { rankTable } from './core/ranking.js';
 import { finOf, settleWeek, canAfford, refreshExhibitions, settleExhibition } from './core/economy.js';
 import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { toMatchPlayer } from './core/player.js';
+import { makeScale, scaleOpponent, DEFAULT_SCALE } from './core/scale.js';
 import { makeMatchRecord, recordMatch } from './core/history.js';
 import { listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, importSlot } from './core/saves.js';
 import { RealMatch, createRealCareer, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS, CAREER_VERSION } from './core/reallife.js';
@@ -99,6 +100,17 @@ function openTraining() {
 
 // ---- Real-Life: eigene Aufnahmen eintippen, Gegner simuliert ---------------------------------------
 
+// Weltskalierung (core/scale.js): fehlt sie (ältere Karriere), wird sie aus den aktuellen Werten festgelegt und gespeichert
+function scaleFor(career) {
+  if (career.scale) return career.scale;
+  if (!career.real || (career.real.test && !career.real.test.done)) return null;
+  const w = world ?? loadWorld();
+  if (!w) return null;
+  const sc = makeScale(w, career.player.ratings, DEFAULT_SCALE);
+  saveCareer({ ...career, scale: sc });
+  return sc;
+}
+
 function realView(career, { opp, format, meta, match = null, feed = [], onFinished, solo = false }) {
   view?.destroy();
   const me = toMatchPlayer(career.player);
@@ -127,7 +139,8 @@ function finishRealTest(match) {
   const career = loadCareer();
   if (!career?.real || !career.real.test || career.real.test.done) return;
   const next = recordSession(career, { ...matchSession(career.week, humanStats(match)), kind: 'test' });
-  saveCareer({ ...next, real: finishTest(next.real) });
+  const w = loadWorld();
+  saveCareer({ ...next, real: finishTest(next.real), scale: w ? makeScale(w, next.player.ratings, DEFAULT_SCALE) : null });
 }
 
 // Trainingsmatch: zählt für deine Werte, nicht für die Rangliste
@@ -151,7 +164,7 @@ function startRealExhibition(offerId, career, world) {
   const opp = offer && world?.players.find((p) => p.id === offer.oppId);
   if (!offer || !opp) return openTraining();
   const format = scaleFormat(FORMATS[offer.format] ?? FORMATS.legs3, career.real.short);
-  realView(career, { opp: toMatchPlayer(opp), format, meta: { exhibition: true, offerId, oppId: opp.id, format }, onFinished: (m) => finishRealExhibition(m, offerId, opp) });
+  realView(career, { opp: scaleOpponent(toMatchPlayer(opp), scaleFor(career)), format, meta: { exhibition: true, offerId, oppId: opp.id, format }, onFinished: (m) => finishRealExhibition(m, offerId, opp) });
 }
 
 function finishRealExhibition(match, offerId, opp) {
@@ -187,7 +200,7 @@ function startRealWorld(world, career) {
   const pm = pendingOf(world);
   if (!pm) return openTraining();
   const format = scaleFormat(pm.fmt, career.real.short);
-  realView(career, { opp: toMatchPlayer(pm.opponent), format, meta: { world: true, oppId: pm.opponent.id, format }, onFinished: (m) => finishRealWorld(m, pm.opponent.id) });
+  realView(career, { opp: scaleOpponent(toMatchPlayer(pm.opponent), scaleFor(career)), format, meta: { world: true, oppId: pm.opponent.id, format }, onFinished: (m) => finishRealWorld(m, pm.opponent.id) });
 }
 
 function finishRealWorld(match, oppId) {

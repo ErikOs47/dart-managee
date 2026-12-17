@@ -228,6 +228,15 @@ Du spielst die Karriere selbst: Matches und Übung am echten Board, die App füh
 - **Meine Karriere** (Kachel auf dem Dashboard): Kennzahlen je Zeitraum (4 Wochen, 13 Wochen, Saison, 52 Wochen, gesamt) und Art (alle, Turnier, Exhibition, Training) mit Vergleich zum vorherigen Zeitraum: Average, Doppelquote, 180er/140+/100+, First-3-Darts-Ø, First-9-Darts-Ø, höchstes Finish, bestes Leg. Grundlage sind die Match-Datensätze (`history.js`, neue Felder `pts, c140, c100, f3p, f3v, f9p, f9d`); ältere Datensätze ohne diese Felder zählen bei First 3/First 9 nicht mit.
 - **Welt** (Kachel): Order of Merit samt Saisonrennen, Turniersieger je Turnier und Jahr, Spielerstatistik mit Profil und Direktvergleich, Rekorde (Karrieregewinn, meiste Titel, Nr. 1 und Weltmeister je Jahr, Feldstatistik, Nachrichten). Die Welt speichert dafür `winners` (ab Pro Open) und `earn` (alle Preisgelder inkl. Liga); die Aufzeichnung beginnt mit dieser Version, ältere Saves starten leer.
 
+## 7e. Weltskalierung (`scale.js`)
+
+Echte Würfe erreichen selten Profi-Niveau. Damit der Weg vom Dorfklub zur WM trotzdem spielbar bleibt, werden die Gegner **nur in deinen eigenen Matches** abgeschwächt (Turnier- und Exhibition-Matches; die festen Trainingsgegner bleiben). KI gegen KI, Rangliste, Preisgelder und Welt bleiben unverändert.
+
+- Abbildung je Wert (Scoring, Doppel, Finish): `r' = base + k · (r − lo)`, nie über dem echten Wert. `lo` = 5. Perzentil der Welt, `base` = dein Wert nach der Testphase (bleibt fest, damit dein Fortschritt zählt), `k` = Stufe: Dorfliga 0,4 · Standard 0,55 · Ehrgeizig 0,75 · Echte Welt 1.
+- Beispiel (Welt Seed 5, Start Ø 45): Weltspitze Ø 65 / 74 / 85 / 93; Feldmitte Ø 54 / 58 / 64 / 65. Du startest also unten im Feld (Rang ≈ 480) und musst dich real verbessern. Für einen Start bei Ø 60 wirkt die Skalierung kaum noch (Stufe Standard: Spitze Ø 91).
+- Stufe wählbar im Dashboard („Weltstärke“); ältere Karrieren bekommen die Ankerwerte beim ersten Welt-Match aus den aktuellen Werten.
+- Nicht gemessen: wie schnell sich echtes Training in Rang übersetzt. Die Stufen sind Modellwerte.
+
 ## 8. Technische Architektur
 
 Vanilla-JavaScript (ES-Module), Vite, Vitest. Kein UI-Framework (wie im Schwesterprojekt). Zielplattform: Desktop-Browser, später als PWA.
