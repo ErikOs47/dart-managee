@@ -9,7 +9,7 @@
 // `resolveHumanMatch` setzt mit seinem Ergebnis fort. Die Woche läuft erst danach weiter.
 import { createRng } from './rng.js';
 import { ATTRS, createPlayer, learningAge, advanceWeek, adaptivePlan, overall, weekRng, makeAging, makeTraits, capOf, cumulativeDecay } from './player.js';
-import { createTournament, runTournament, reportMatch, simulatePending, pendingMatch, seedOrder } from './tournament.js';
+import { createTournament, runTournament, reportMatch, pendingMatch, seedOrder } from './tournament.js';
 import { weekEvents, assignFields, eligibility, EVENTS, CARD_WEEKS, yearWeek, YEAR } from './calendar.js';
 import { COUNTRIES, makeName, pickCountry } from './names.js';
 import { rankTable, RANKING_WEEKS } from './ranking.js';
@@ -244,7 +244,7 @@ export function pendingOf(world) {
 
 /**
  * Setzt die wartende Woche mit dem Ergebnis des Menschen fort. result: { winner: 'me' | Gegner-ID, legs: [meine, gegner], sets?: [meine, gegner] }
- * oder 'simulate' (schnelles Modell). Rückgabe wie stepWorld (pending, wenn in derselben Woche noch ein Spiel ansteht).
+ * (das Match hat der Mensch am Board gespielt). Rückgabe wie stepWorld (pending, wenn in derselben Woche noch ein Spiel ansteht).
  */
 export function resolveHumanMatch(world, result) {
   if (!world.session?.current) throw new Error('Kein offenes Spiel');
@@ -253,14 +253,11 @@ export function resolveHumanMatch(world, result) {
   const byId = new Map(world.players.map((p) => [p.id, p]));
   const get = (id) => byId.get(id);
   const pm = pendingMatch(cur, HUMAN_ID);
-  if (result === 'simulate') simulatePending(cur, get, HUMAN_ID);
-  else {
-    // Ergebnisse sind aus Sicht des Menschen; im Turnier stehen sie in der Reihenfolge a, b
-    const flip = pm.a !== HUMAN_ID;
-    const arr = (v) => (v && flip ? [v[1], v[0]] : v);
-    reportMatch(cur, pm.index, { winner: result.winner, legs: arr(result.legs), sets: arr(result.sets) });
-  }
-  // Ergebnis aus Sicht des Menschen (auch nach „Simulieren“) für Erschöpfung/Erfahrung der Karriere
+  // Ergebnisse sind aus Sicht des Menschen; im Turnier stehen sie in der Reihenfolge a, b
+  const flip = pm.a !== HUMAN_ID;
+  const arr = (v) => (v && flip ? [v[1], v[0]] : v);
+  reportMatch(cur, pm.index, { winner: result.winner, legs: arr(result.legs), sets: arr(result.sets) });
+  // Ergebnis aus Sicht des Menschen für die Chronik der Karriere
   const m = cur.rounds.at(-1).matches[pm.index];
   const mine = pm.a === HUMAN_ID ? m.legs : [m.legs[1], m.legs[0]];
   const oppId = pm.a === HUMAN_ID ? pm.b : pm.a;

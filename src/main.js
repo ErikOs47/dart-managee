@@ -1,17 +1,15 @@
 import './styles.css';
-import { Match, FORMATS } from './core/match.js';
-import { OPPONENTS, START_LEVELS } from './core/opponents.js';
-import { MatchView, SAVE_KEY } from './ui/match-ui.js';
+import { FORMATS } from './core/match.js';
+import { OPPONENTS } from './core/opponents.js';
 import { esc } from './ui/dom.js';
 import { TrainingView, CAREER_KEY } from './ui/career-ui.js';
 import { rankTable } from './core/ranking.js';
 import { finOf, settleWeek, canAfford } from './core/economy.js';
-import { applyGear, gearOf } from './core/gear.js';
 import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
-import { createCareer, toMatchPlayer, applyMatchResult } from './core/player.js';
+import { toMatchPlayer } from './core/player.js';
 import { makeMatchRecord, recordMatch } from './core/history.js';
 import { listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, importSlot } from './core/saves.js';
-import { RealMatch, createReal, applyReal, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS } from './core/reallife.js';
+import { RealMatch, createRealCareer, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS, CAREER_VERSION } from './core/reallife.js';
 import { RealMatchView, REAL_SAVE_KEY, formatText } from './ui/real-ui.js';
 
 const app = document.getElementById('app');
@@ -21,14 +19,13 @@ function loadCareer() {
   try {
     const raw = localStorage.getItem(CAREER_KEY);
     const c = raw ? JSON.parse(raw) : null;
-    return c?.v === 1 ? c : null;
+    return c?.v === CAREER_VERSION && c.real ? c : null;
   } catch { return null; }
 }
 function saveCareer(c) {
   try { localStorage.setItem(CAREER_KEY, JSON.stringify(c)); } catch { /* Speicher voll/gesperrt */ }
 }
 
-// Match-Ergebnis in den Entwicklungsspieler buchen (Erschöpfung, Erfahrung)
 const WORLD_KEY = 'darts:world';
 function loadWorld() {
   try {
@@ -47,25 +44,8 @@ const logMatch = (career, { opp, won, legs, stats = null, ev = '', round = '', f
 
 const legCount = (match) => { const l = [0, 0]; for (const r of match.legResults) l[r.winner]++; return l; };
 
-function bookCareerMatch(match, human, opp) {
-  const c = loadCareer();
-  if (!c) return;
-  const l = legCount(match);
-  const booked = applyMatchResult(c, { legsPlayed: match.legResults.length, opponentRatings: opp.ratings, won: match.winner === human });
-  saveCareer(logMatch(booked, { opp, won: match.winner === human, legs: [l[human], l[1 - human]], stats: match.stats[human], friendly: true }));
-}
-
-// Turnierspiele der Welt (Phase 4): Ergebnis in Karriere (Erschöpfung, Erfahrung) und Welt (Turnierbaum) buchen
-function bookWorldResult(career, last) {
-  if (career.real) return career; // Real-Life: Ermüdung/Erfahrung gibt es nicht, deine echten Würfe zählen
-  return applyMatchResult(career, { legsPlayed: last.legsPlayed, opponentRatings: last.opponent.ratings, won: last.won });
-}
-
-// Spieler mit Ausrüstungszuschlägen: so tritt er im Match und in der Welt an
-const withGear = (career) => (career.real ? career.player : applyGear(career.player, gearOf(career), career.seed));
-
 function stepWithHuman(world, career) {
-  return stepWorld(syncHuman(world, withGear(career)));
+  return stepWorld(syncHuman(world, career.player));
 }
 
 // Wochenabrechnung der Karriere (Preisgeld, Kosten, Sponsoren, Ruf) nach einer abgeschlossenen Welt-Woche
@@ -96,14 +76,7 @@ function openTraining() {
       return { ...r, career };
     },
     onEnter: (week, evId) => { world = enterEvent(world, week, evId || null); saveWorld(world); return world; },
-    onSimWorld: (c) => {
-      const r = resolveHumanMatch(syncHuman(world, withGear(c)), 'simulate');
-      world = r.world; saveWorld(world);
-      const next = bookEconomy(logMatch(bookWorldResult(c, r.last), { opp: r.last.opponent, won: r.last.won, legs: [r.last.legsMe, r.last.legsOpp], ev: r.last.tournament, round: r.last.round }), world, r);
-      saveCareer(next);
-      return { career: next, world };
-    },
-    onPlayWorld: (c) => startWorldMatch(world, c),
+    onPlayWorld: (c) => startRealWorld(world, c),
   };
   view = new TrainingView(app, career, {
     world,
@@ -112,7 +85,7 @@ function openTraining() {
     onTest: (c) => startRealTest(c),
     onExit: menu,
     opponents: OPPONENTS,
-    onPlay: (oppId, formatId, c) => startCareerMatch(oppId, formatId, c),
+    onPlay: (oppId, formatId, c) => startRealFriendly(oppId, formatId, c),
   });
 }
 
@@ -194,7 +167,7 @@ function finishRealWorld(match, oppId) {
   });
   saveWorld(r.world);
   const logged = recordSession(career, matchSession(career.week, humanStats(match), { won, opp: oppId }));
-  const chron = logMatch(bookWorldResult(logged, r.last), { opp: r.last.opponent, won, legs: [legs[0], legs[1]], stats: humanStats(match), ev: r.last.tournament, round: r.last.round });
+  const chron = logMatch(logged, { opp: r.last.opponent, won, legs: [legs[0], legs[1]], stats: humanStats(match), ev: r.last.tournament, round: r.last.round });
   saveCareer(bookEconomy(chron, r.world, r));
 }
 
@@ -216,97 +189,12 @@ function resumeReal(saved) {
   });
 }
 
-function startCareerMatch(oppId, formatId, career) {
-  if (career.real) return startRealFriendly(oppId, formatId, career);
-  const opp = OPPONENTS.find((o) => o.id === oppId) ?? OPPONENTS[1];
-  const s = (Math.random() * 2 ** 31) >>> 0;
-  const match = new Match({ players: [toMatchPlayer(withGear(career)), opp], format: FORMATS[formatId] ?? FORMATS.legs5, seed: s, firstThrower: s % 2 });
-  view?.destroy();
-  view = new MatchView(app, match, {
-    human: 0,
-    meta: { career: true, oppId },
-    onFinished: (m, h) => bookCareerMatch(m, h, opp),
-    onExit: openTraining,
-    onRematch: openTraining,
-  });
-}
-
-// Offenes Turnierspiel im Matchbildschirm; das Ergebnis geht in den Turnierbaum der Welt
-function startWorldMatch(world, career) {
-  if (career.real) return startRealWorld(world, career);
-  const pm = pendingOf(world);
-  if (!pm) return openTraining();
-  const s = (Math.random() * 2 ** 31) >>> 0;
-  const match = new Match({ players: [toMatchPlayer(withGear(career)), toMatchPlayer(pm.opponent)], format: pm.fmt, seed: s, firstThrower: s % 2 });
-  view?.destroy();
-  view = new MatchView(app, match, {
-    human: 0,
-    meta: { career: true, world: true, oppId: pm.opponent.id },
-    onFinished: (m, h) => finishWorldMatch(m, h, pm.opponent.id),
-    onExit: openTraining,
-    onRematch: openTraining,
-  });
-}
-
-function finishWorldMatch(match, human, oppId) {
-  const career = loadCareer();
-  const world = loadWorld();
-  const pm = world && pendingOf(world);
-  if (!career || !pm || pm.opponent.id !== oppId) return; // schon verbucht (z. B. nach Neuladen)
-  const legs = [0, 0];
-  for (const r of match.legResults) legs[r.winner]++;
-  const won = match.winner === human;
-  const r = resolveHumanMatch(syncHuman(world, withGear(career)), {
-    winner: won ? HUMAN_ID : oppId,
-    legs: [legs[human], legs[1 - human]],
-    sets: [match.sets[human], match.sets[1 - human]],
-  });
-  saveWorld(r.world);
-  const logged = logMatch(bookWorldResult(career, r.last), { opp: r.last.opponent, won, legs: [legs[human], legs[1 - human]], stats: match.stats[human], ev: r.last.tournament, round: r.last.round });
-  saveCareer(bookEconomy(logged, r.world, r));
-}
-
-function loadSaved() {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch { return null; }
-}
-
-function startMatch({ oppId, levelId, formatId, seed }) {
-  const opp = OPPONENTS.find((o) => o.id === oppId) ?? OPPONENTS[1];
-  const lvl = START_LEVELS.find((l) => l.id === levelId) ?? START_LEVELS[0];
-  const me = { id: 'me', name: 'Du', ratings: lvl.ratings, style: { scoringTarget: 20, favDouble: 16, aggression: 0.7 } };
-  const s = seed ?? (Math.random() * 2 ** 31) >>> 0;
-  const match = new Match({ players: [me, opp], format: FORMATS[formatId], seed: s, firstThrower: s % 2 });
-  view = new MatchView(app, match, {
-    human: 0,
-    onExit: menu,
-    onRematch: () => startMatch({ oppId, levelId, formatId }),
-  });
-}
-
-function resume(saved) {
-  const match = Match.fromJSON(saved.match);
-  const career = saved.meta?.career;
-  if (career && saved.meta.world) {
-    view = new MatchView(app, match, { human: saved.human, meta: saved.meta, onExit: openTraining, onRematch: openTraining, onFinished: (m, h) => finishWorldMatch(m, h, saved.meta.oppId) });
-    return;
-  }
-  const opp = career ? OPPONENTS.find((o) => o.id === saved.meta.oppId) : null;
-  const back = career && opp ? openTraining : menu;
-  view = new MatchView(app, match, {
-    human: saved.human, meta: saved.meta ?? null, onExit: back, onRematch: back,
-    onFinished: career && opp ? (m, h) => bookCareerMatch(m, h, opp) : undefined,
-  });
-}
-
 // ---- Spielstände im Menü ------------------------------------------------------------------------
 
 function slotsCard(slots) {
   const rows = slots.map((s) => {
     const sm = s.summary;
-    const info = sm ? `${sm.real ? 'Real-Life' : 'Simuliert'} · ${sm.age} Jahre · Woche ${sm.week}${sm.testing ? ' · Testphase offen' : ''}` : 'leer';
+    const info = sm ? `${sm.real ? 'Real-Life' : 'Alte Simulation (nicht mehr spielbar)'} · ${sm.age} Jahre · Woche ${sm.week}${sm.testing ? ' · Testphase offen' : ''}` : 'leer';
     return `<div class="slotrow ${s.active ? 'active' : ''}"><div><b>${esc(s.name)}</b>${s.active ? ' <span class="tag">aktiv</span>' : ''}<br><span class="muted small">${esc(info)}</span></div>
       <div class="actions">${s.active ? '' : `<button data-slot="open" data-id="${s.id}">Laden</button>`}<button data-slot="rename" data-id="${s.id}">Umbenennen</button><button data-slot="export" data-id="${s.id}">Export</button><button class="ghost" data-slot="delete" data-id="${s.id}">Löschen</button></div></div>`;
   }).join('');
@@ -328,7 +216,7 @@ function download(name, text) {
 function slotAction(action, id) {
   try {
     const cur = listSlots(localStorage).find((x) => x.id === id);
-    if (action === 'open') { activate(localStorage, id); openTraining(); return; }
+    if (action === 'open') { if (!cur?.summary?.real) { alert('Dieser Spielstand stammt aus der entfernten Simulation und lässt sich nur exportieren oder löschen.'); return; } activate(localStorage, id); openTraining(); return; }
     if (action === 'rename') {
       const name = prompt('Neuer Name', cur?.name ?? '');
       if (name !== null) renameSlot(localStorage, id, name);
@@ -361,7 +249,6 @@ function importFile(file) {
 function menu() {
   view?.destroy();
   view = null;
-  const saved = loadSaved();
   const realSaved = loadRealSaved();
   const career = loadCareer();
   let slots = [];
@@ -369,59 +256,28 @@ function menu() {
   app.innerHTML = `
     <main class="menu">
       <h1>Darts Manager</h1>
-      <p class="sub">Karriere, Turniere, Welt – simuliert oder mit echten Darts</p>
-      <div class="card"><b>Karriere (Entwicklung)</b>
-        ${career ? `<p class="muted">${esc(career.player.name)} · ${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button>` : ''}
-        <label>Name<input id="career-name" value="${career ? '' : 'Du'}" placeholder="Du" maxlength="24"></label>
-        <label>Talent<select id="career-arch"><option value="random">Zufällig (selten Wunderkind)</option><option value="normal">Normales Talent (Start mit 18)</option><option value="prodigy">Wunderkind (Start mit 17, schon Spitze)</option></select></label>
-        <button class="${career ? 'ghost' : 'primary'}" id="career-new">${career ? 'Neue Karriere starten' : 'Karriere starten'}</button>
-      </div>
+      <p class="sub">Deine Real-Life-Karriere: du wirfst echte Darts, die App führt Welt, Turniere und Gegner</p>
+      ${career ? `<div class="card"><b>${esc(career.player.name)}</b><p class="muted">${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button></div>` : ''}
+      ${realSaved ? `<div class="card"><b>Laufendes Match</b><p class="muted">gegen ${esc(realSaved.match.players[1].name)}</p><button class="primary" id="resume-real">Fortsetzen</button></div>` : ''}
       ${slotsCard(slots)}
-      ${realSaved ? `<div class="card"><b>Laufendes Real-Life-Match</b><p class="muted">gegen ${esc(realSaved.match.players[1].name)}</p><button class="primary" id="resume-real">Fortsetzen</button></div>` : ''}
-      <div class="card"><b>Real-Life-Karriere (du wirfst echte Darts)</b>
-        ${career?.real ? '<p class="muted">Deine laufende Karriere ist eine Real-Life-Karriere.</p>' : ''}
+      <div class="card"><b>Neue Karriere</b>
         <label>Name<input id="real-name" value="Du" maxlength="24"></label>
         <label>Alter<input id="real-age" type="number" min="14" max="70" value="25"></label>
-        <p class="muted small">Zum Start wirfst du 10 Legs ohne Gegner am echten Board; daraus ermittelt die App deinen Average und deine Doppelquote. Danach laufen Welt, Turniere und Gegner wie gewohnt, du tippst deine Aufnahmen ein.</p>
-        <button class="${career?.real ? 'ghost' : 'primary'}" id="real-new">Real-Life-Karriere starten</button>
+        <p class="muted small">Zum Start wirfst du 10 Legs ohne Gegner am echten Board; daraus ermittelt die App deinen Average und deine Doppelquote. Danach laufen Welt, Turniere und Gegner, du tippst deine Aufnahmen ein.</p>
+        <button class="${career ? 'ghost' : 'primary'}" id="real-new">Karriere starten</button>
       </div>
-      ${saved ? `<div class="card"><b>Laufendes Match</b><p class="muted">${esc(saved.match.players[0].name)} gegen ${esc(saved.match.players[1].name)}</p><button class="primary" id="resume">Fortsetzen</button></div>` : ''}
-      <form class="card" id="setup">
-        <label>Dein Niveau
-          <select name="level">${START_LEVELS.map((l) => `<option value="${l.id}">${esc(l.label)}</option>`).join('')}</select></label>
-        <label>Gegner
-          <select name="opp">${OPPONENTS.map((o) => `<option value="${o.id}">${esc(o.name)} · ${esc(o.tier)}</option>`).join('')}</select></label>
-        <label>Format
-          <select name="format">${Object.entries(FORMATS).map(([k, f]) => `<option value="${k}">${esc(f.label)}</option>`).join('')}</select></label>
-        <button class="primary" type="submit">Match starten</button>
-      </form>
     </main>`;
-  app.querySelector('#resume')?.addEventListener('click', () => resume(saved));
   app.querySelector('#career-go')?.addEventListener('click', openTraining);
   app.querySelector('#resume-real')?.addEventListener('click', () => resumeReal(realSaved));
   app.querySelector('#real-new')?.addEventListener('click', () => {
-    const num = (id, d) => Number(app.querySelector(id)?.value) || d;
-    const real = createReal({ test: true });
-    const base = createCareer({ name: app.querySelector('#real-name')?.value.trim() || 'Du', seed: (Math.random() * 2 ** 31) >>> 0, archetype: 'normal', age: num('#real-age', 25) });
-    // Nur Scoring und Doppel sind relevant; die übrigen Werte stehen neutral (wirken nur bei „Simulieren“)
-    const player = applyReal({ ...base.player, ratings: { ...base.player.ratings, consistency: 50, mental: 50, stamina: 50 } }, real, 0);
-    try { createSlot(localStorage, base.player.name); } catch (e) { alert(e.message); return; }
-    saveCareer({ ...base, player, real });
-    openTraining();
-  });
-  app.querySelector('#career-new')?.addEventListener('click', () => {
-    const name = app.querySelector('#career-name')?.value.trim() || 'Du';
-    try { createSlot(localStorage, name); } catch (e) { alert(e.message); return; } // neue Karriere = neuer Spielstand mit neuer Welt
-    saveCareer(createCareer({ name, seed: (Math.random() * 2 ** 31) >>> 0, archetype: app.querySelector('#career-arch')?.value ?? 'random' }));
+    const name = app.querySelector('#real-name')?.value.trim() || 'Du';
+    const age = Number(app.querySelector('#real-age')?.value) || 25;
+    try { createSlot(localStorage, name); } catch (e) { alert(e.message); return; }
+    saveCareer(createRealCareer({ name, seed: (Math.random() * 2 ** 31) >>> 0, age }));
     openTraining();
   });
   app.querySelectorAll('[data-slot]').forEach((b) => b.addEventListener('click', () => slotAction(b.dataset.slot, b.dataset.id)));
   app.querySelector('#import-file')?.addEventListener('change', (e) => importFile(e.target.files?.[0]));
-  app.querySelector('#setup').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const f = new FormData(e.target);
-    startMatch({ oppId: f.get('opp'), levelId: f.get('level'), formatId: f.get('format') });
-  });
 }
 
 menu();

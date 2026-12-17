@@ -53,7 +53,7 @@ describe('KI-Zielwahl', () => {
 });
 
 import { routeKnown, knownShare } from '../src/core/checkout.js';
-import { OPPONENTS, START_LEVELS } from '../src/core/opponents.js';
+import { OPPONENTS } from '../src/core/opponents.js';
 import { Match, FORMATS } from '../src/core/match.js';
 import { chooseAim } from '../src/core/ai.js';
 
@@ -110,6 +110,5 @@ describe('Checkout-Wissen', () => {
   });
   it('alle Gegner und Startniveaus haben Checkout-Werte', () => {
     for (const o of OPPONENTS) expect(o.ratings.checkout).toBeGreaterThan(0);
-    for (const l of START_LEVELS) expect(l.ratings.checkout).toBeGreaterThan(0);
   });
 });

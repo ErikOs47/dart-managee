@@ -9,6 +9,8 @@ import { Match } from './match.js';
 import { chooseAim } from './ai.js';
 import { canCheckout } from './checkout.js';
 import { computeStats } from './stats.js';
+import { createPlayer } from './player.js';
+import { createFinance } from './economy.js';
 
 export const REAL_VERSION = 1;
 
@@ -118,6 +120,17 @@ export function applyReal(player, real, week) {
 export function recordSession(career, session) {
   const real = addSession(career.real, session);
   return { ...career, real, player: applyReal(career.player, real, career.week) };
+}
+
+export const CAREER_VERSION = 1;
+
+/** Neue Karriere: Spieler mit neutralen Werten (bis zur Testphase), leeres Protokoll, Startkasse. */
+export function createRealCareer({ name = 'Du', seed = 1, age = 25 } = {}) {
+  const base = createPlayer({ name, age, seed: seed + 1 });
+  const real = createReal({ test: true });
+  const ratings = { scoring: DEFAULT_AVG, doubles: DEFAULT_AVG, checkout: DEFAULT_AVG, consistency: 50, mental: 50, stamina: 50 };
+  const player = applyReal({ ...base, ratings }, real, 0);
+  return { v: CAREER_VERSION, seed, week: 0, player, real, fin: createFinance(), matches: [], log: [] };
 }
 
 /** Eine Woche weiter ohne simuliertes Training: nur Alter und Zeit. */

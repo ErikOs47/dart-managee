@@ -1,5 +1,6 @@
-// Spielerentwicklung (Phase 2): Attribute, Talent/Potenzial, Alterung, Erfahrung,
+// Spielerentwicklung der KI-Spieler der Welt: Attribute, Talent/Potenzial, Alterung, Erfahrung,
 // Wochentraining und Erschöpfung. Reine Logik, deterministisch aus Zustand + Plan + RNG.
+// Dein eigener Charakter wird nicht simuliert: seine Werte kommen aus deinen echten Würfen (reallife.js).
 //
 // Der Spielerzustand ist reines JSON (speicherbar):
 //  { id, name, age (Jahre, Dezimal), talent (0–100), potential (Obergrenze je Attribut),
@@ -7,8 +8,6 @@
 //    experience (0–100), fatigue (0–100), injuredWeeks, style }
 // Die Matchengine bekommt über toMatchPlayer() Werte und „Frische“ (energy = 100 − fatigue).
 import { createRng } from './rng.js';
-import { createFinance } from './economy.js';
-import { DEFAULT_GEAR } from './gear.js';
 
 export const ATTRS = ['scoring', 'doubles', 'checkout', 'consistency', 'mental', 'stamina'];
 export const ATTR_LABELS = {
@@ -339,20 +338,6 @@ export function advanceWeek(player, plan, rng, { noise = true, boost = 1, recove
   };
 }
 
-/**
- * Empfohlener Plan für diesen Spieler: so viele der fünf Standard-Einheiten, wie seine Erholung trägt
- * (Erschöpfungsbilanz ≤ 0 im Erwartungswert, gemessen bei mittlerer Erschöpfung 30). Gute Erholer behalten 5, schlechte 4 oder 3.
- */
-export function recommendedPlan(player) {
-  const order = ['scoring', 'doubles', 'checkout', 'consistency', 'mental'];
-  for (let units = 5; units >= 2; units--) {
-    const plan = [...order.slice(0, units), ...Array(SLOTS_PER_WEEK - units).fill('rest')];
-    const probe = { ...player, fatigue: 30, injuredWeeks: 0 };
-    if (advanceWeek(probe, plan, createRng(1), { noise: false }).report.fatigueAfter <= 30.5) return plan;
-  }
-  return Array(SLOTS_PER_WEEK).fill('rest');
-}
-
 /** Plan, wie ihn ein KI-Spieler wählt: bei Erschöpfung weniger Einheiten, verletzt nur Ruhe. */
 export function adaptivePlan(player) {
   if (player.fatigue >= 60) return ['scoring', 'doubles', 'rest', 'rest', 'rest', 'rest', 'rest'];
@@ -373,76 +358,6 @@ export function simulateWeeks(player, plan, weeks, seed = 1) {
   return { player: p, reports, rngState: rng.state() };
 }
 
-/** Ermüdung durch ein Match: wächst mit der Zahl der gespielten Legs. */
-export function applyMatchFatigue(player, legsPlayed) {
-  return { ...player, fatigue: clamp(player.fatigue + (2 + 0.9 * legsPlayed) * traitsOf(player).wear, 0, 100) };
-}
-
-/**
- * Erfahrung aus einem Match: gegen stärkere Gegner deutlich mehr, ein Sieg gibt ein Fünftel extra.
- * Stärke = overall(). Ergebnis ist der Spieler mit neuer Erfahrung (0–100).
- */
-export function applyMatchExperience(player, opponentRatings, won) {
-  const diff = overall(opponentRatings) - overall(player.ratings);
-  const delta = clamp(1 + diff / 20, 0.2, 2.5) * (won ? 1.2 : 1) * traitsOf(player).learner;
-  return { ...player, experience: clamp(player.experience + delta, 0, 100) };
-}
-
-// --- Spielstand der Entwicklungsphase ----------------------------------------
-// Eine Trainingswoche zieht ihren Zufall aus (Seed, Woche): kein gespeicherter RNG-Zustand
+// Eine Entwicklungswoche der Welt zieht ihren Zufall aus (Seed, Woche): kein gespeicherter RNG-Zustand
 // nötig, und ein Neuladen mitten in der Woche ändert nichts am Ergebnis.
 export const weekRng = (seed, week) => createRng((Math.imul(seed >>> 0, 2654435761) + Math.imul(week + 1, 40503)) >>> 0);
-
-export const CAREER_VERSION = 1;
-
-export const PRODIGY_CHANCE = 0.03; // Anteil Wunderkinder bei zufälliger Talentwahl
-
-/**
- * Neue Entwicklungs-Karriere. `archetype`:
- *  - 'random' (Standard): meist normales Talent, mit PRODIGY_CHANCE ein Wunderkind
- *  - 'normal': Talent 40–90, Start mit 18 Jahren
- *  - 'prodigy': Talent 95–100, Potenzial 97–99, startet mit 17 schon an der Weltspitze (Ø ~80–90)
- * Das Startniveau hängt vom Talent ab: wer talentiert ist, hat vorher schon viel gespielt.
- */
-export function createCareer({ name = 'Du', seed = 1, age, level, archetype = 'random' } = {}) {
-  const rng = createRng(seed);
-  const roll = rng.next();
-  const kind = archetype === 'random' ? (roll < PRODIGY_CHANCE ? 'prodigy' : 'normal') : archetype;
-  let talent;
-  let potential;
-  let start;
-  if (kind === 'prodigy') {
-    talent = Math.round(95 + rng.next() * 5);
-    potential = Math.round(97 + rng.next() * 2);
-    start = 80 + rng.next() * 10;
-    age ??= 17;
-  } else {
-    talent = Math.round(40 + rng.next() * 50);
-    potential = Math.round(clamp(45 + talent * 0.5 + rng.gauss() * 4, 50, 98));
-    start = 34 + (talent - 40) * 0.3 + rng.gauss() * 2;
-    age ??= 18;
-  }
-  const player = createPlayer({ name, age, talent, potential, level: level ?? start, seed: seed + 1 });
-  return {
-    v: CAREER_VERSION, seed, week: 0, archetype: kind,
-    player,
-    plan: recommendedPlan(player), // passt zur persönlichen Erholung (Standardplan nur bei durchschnittlicher)
-    fin: createFinance(),          // Kasse, Sponsoren, Ruf (Phase 5)
-    gear: DEFAULT_GEAR,            // Ausrüstung (Phase 5)
-    log: [],
-  };
-}
-
-/** Eine Woche weiter. Rückgabe: neuer Spielstand (Eingabe unverändert) und der Wochenbericht. */
-export function playWeek(career, plan = career.plan, opts = {}) {
-  const { player, report } = advanceWeek(career.player, plan, weekRng(career.seed, career.week), opts);
-  const entry = { week: career.week + 1, report };
-  return { career: { ...career, player, plan: [...plan], week: career.week + 1, log: [...career.log, entry].slice(-104) }, report };
-}
-
-/** Matchfolgen für den Entwicklungsspieler: Erschöpfung nach gespielten Legs, Erfahrung nach Gegner und Ergebnis. */
-export function applyMatchResult(career, { legsPlayed, opponentRatings, won }) {
-  let p = applyMatchFatigue(career.player, legsPlayed);
-  p = applyMatchExperience(p, opponentRatings, won);
-  return { ...career, player: p };
-}

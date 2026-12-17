@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { createRng } from '../src/core/rng.js';
-import { ATTRS, overall, createCareer, playWeek, capOf, learningAge } from '../src/core/player.js';
+import { ATTRS, overall, capOf, learningAge } from '../src/core/player.js';
 import { createWorld, stepWorld, careerProgress, retireChance, MAX_AGE } from '../src/core/world.js';
 import { RANK_CARDS } from '../src/core/calendar.js';
 import { rankTable, moneyTable, strengthRank, RANKING_WEEKS, TOUR_CARDS } from '../src/core/ranking.js';
@@ -190,17 +190,5 @@ describe('Langzeit: 10 Jahre Welt', () => {
     const top20 = [...w.players].sort((a, b) => overall(b.ratings) - overall(a.ratings)).slice(0, 20);
     const strongYoung = young.filter((p) => overall(p.ratings) > overall(top20[19].ratings));
     expect(strongYoung.length).toBeLessThanOrEqual(2);
-  });
-});
-
-describe('Brücke zur Entwicklung (Phase 2)', () => {
-  it('Wunderkind: mit 17 unter den 50 Stärksten der Welt, mit 19 unter den Top 12; normales Talent mit 18 weit hinten', () => {
-    for (let seed = 1; seed <= 12; seed++) {
-      let c = createCareer({ seed, archetype: 'prodigy' });
-      expect(strengthRank(W.players, c.player.ratings)).toBeLessThanOrEqual(50); // gemessen über 3 Welten × 30 Seeds: max. 46
-      for (let i = 0; i < 104; i++) c = playWeek(c).career;
-      expect(strengthRank(W.players, c.player.ratings)).toBeLessThanOrEqual(12); // gemessen: max. 12
-      expect(strengthRank(W.players, createCareer({ seed, archetype: 'normal' }).player.ratings)).toBeGreaterThan(300);
-    }
   });
 });

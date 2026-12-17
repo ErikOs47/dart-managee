@@ -1,11 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  RealMatch, createReal, estimate, practiceSession, matchSession, addSession, applyReal, advanceRealWeek, scaleFormat,
+  RealMatch, createReal, createRealCareer, estimate, practiceSession, matchSession, addSession, applyReal, advanceRealWeek, scaleFormat,
   ratingFromAverage, ratingFromDoubles, humanStats, AVG_TABLE, DBL_TABLE, needsTest, finishTest, GHOST, TEST_LEGS,
 } from '../src/core/reallife.js';
 import { OPPONENTS } from '../src/core/opponents.js';
 import { hitAt } from '../src/core/board.js';
-import { createCareer } from '../src/core/player.js';
 
 const me = { id: 'me', name: 'Du', ratings: { scoring: 50, doubles: 50, consistency: 50, mental: 50, stamina: 50 } };
 const mk = (format = { setsToWin: 1, legsToWinSet: 2 }, first = 0, seed = 7) => new RealMatch({ players: [me, OPPONENTS[1]], format, seed, firstThrower: first });
@@ -52,7 +51,7 @@ describe('Schätzung aus echten Würfen', () => {
     expect(() => practiceSession(0, { darts: 30, points: 100, tries: 2, hits: 3 })).toThrow();
   });
   it('applyReal ändert nur Scoring/Doppel/Checkout', () => {
-    const c = createCareer({ seed: 3 });
+    const c = createRealCareer({ seed: 3 });
     const real = addSession(createReal({ avg: 70, dbl: 0.24 }), practiceSession(0, { darts: 900, points: 21000, tries: 90, hits: 22 }));
     const p = applyReal(c.player, real, 0);
     expect(p.ratings.scoring).toBeGreaterThan(c.player.ratings.scoring);
@@ -229,5 +228,17 @@ describe('Dart für Dart', () => {
     for (let i = 0; i < 3; i++) m.enterDart(hit('S20'));
     expect(m.current).toBe(0);
     expect(m.remaining[0]).toBe(441);
+  });
+});
+
+describe('Real-Life-Karriere', () => {
+  it('createRealCareer: Testphase offen, Werte neutral, reproduzierbar, JSON-fest', () => {
+    const c = createRealCareer({ name: 'Ich', seed: 7, age: 30 });
+    expect(c.real.test.done).toBeFalsy();
+    expect(c.player.age).toBe(30);
+    expect(c.player.ratings.mental).toBe(50);
+    expect(c.fin.cash).toBeGreaterThan(0);
+    expect(createRealCareer({ name: 'Ich', seed: 7, age: 30 })).toEqual(c);
+    expect(JSON.parse(JSON.stringify(c))).toEqual(c);
   });
 });

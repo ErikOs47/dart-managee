@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { KEYS, listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, importSlot, readIndex } from '../src/core/saves.js';
-import { createCareer } from '../src/core/player.js';
+import { createRealCareer } from '../src/core/reallife.js';
 
 const memStore = (limit = Infinity) => {
   const m = new Map();
@@ -14,7 +14,7 @@ const memStore = (limit = Infinity) => {
   return st;
 };
 const put = (store, name, seed = 1, extra = {}) => {
-  const c = createCareer({ name, seed });
+  const c = createRealCareer({ name, seed });
   store.setItem(KEYS.career, JSON.stringify({ ...c, ...extra }));
   store.setItem(KEYS.world, JSON.stringify({ v: 2, marker: name }));
 };
@@ -27,7 +27,7 @@ describe('Spielstände', () => {
     const l = listSlots(s);
     expect(l).toHaveLength(1);
     expect(l[0]).toMatchObject({ name: 'Alt', active: true });
-    expect(l[0].summary).toMatchObject({ name: 'Alt', real: false });
+    expect(l[0].summary).toMatchObject({ name: 'Alt', real: true });
   });
 
   it('neuer Spielstand sichert den alten, Wechsel stellt ihn samt Welt wieder her', () => {

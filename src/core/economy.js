@@ -1,15 +1,12 @@
-// Ökonomie (Phase 5): Kasse, Kosten, Nebenjob, Trainer und Physio, Sponsoren, Ruf, Ausrüstungskauf.
+// Ökonomie: Kasse, Kosten, Nebenjob, Sponsoren, Ruf.
 // Reine Logik: Der Finanzzustand `fin` ist JSON und liegt in der Karriere (career.fin). Preisgeld kommt aus den
 // Turnierergebnissen der Welt, die Wochenabrechnung (`settleWeek`) läuft einmal je abgeschlossener Woche.
-// Pleite ist ein Hindernis, kein Spielende: Bei negativer Kasse sind Trainer und Physio ausgesetzt und
-// kostenpflichtige Turniere nicht anmeldbar (Schulden bleiben, bis Einnahmen sie tilgen).
+// Pleite ist ein Hindernis, kein Spielende: Bei negativer Kasse sind kostenpflichtige Turniere nicht anmeldbar (Schulden bleiben, bis Einnahmen sie tilgen).
 import { createRng } from './rng.js';
-import { DEFAULT_GEAR, partPrice } from './gear.js';
 
 export const START_CASH = 2000;
 export const LIVING = 120;       // Lebenshaltung je Woche
-export const JOB_PAY = 130;      // Nebenjob je Woche …
-export const JOB_REST_SLOTS = 2; // … kostet die letzten zwei Trainingstage (Sa, So werden Ruhe)
+export const JOB_PAY = 130;      // Nebenjob je Woche
 export const MAX_SPONSORS = 3;
 export const OFFER_EVERY = 8;    // Wochen zwischen neuen Angeboten
 export const OFFER_VALID = 6;
@@ -22,18 +19,13 @@ export const EVENT_COSTS = {
 };
 export const eventCost = (evId) => { const c = EVENT_COSTS[evId] ?? { fee: 0, travel: 0 }; return c.fee + c.travel; };
 
-export const STAFF = {
-  coach: [{ name: 'kein Trainer', cost: 0, boost: 1 }, { name: 'Trainer', cost: 60, boost: 1.08 }, { name: 'Toptrainer', cost: 200, boost: 1.16 }],
-  physio: [{ name: 'kein Physio', cost: 0, fragility: 1, recovery: 1 }, { name: 'Physio', cost: 40, fragility: 0.85, recovery: 1.05 }, { name: 'Sportmedizin-Team', cost: 140, fragility: 0.7, recovery: 1.1 }],
-};
-
 const SPONSOR_NAMES = ['Brauerei Lindenhof', 'Vektor Sportwetten', 'Nordlicht Energie', 'Aurum Versicherung', 'Kestrel Sportswear', 'Bergmann Bau', 'Halcyon Getränke', 'Torvald Werkzeuge', 'Pixel & Co', 'Zenit Mobilfunk', 'Falkenstein Reisen', 'Ostwind Logistik'];
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const r0 = (x) => Math.round(x);
 
 export function createFinance({ cash = START_CASH } = {}) {
-  return { v: 1, cash, reputation: 5, repBoost: 0, repBase: 5, job: true, coach: 0, physio: 0, sponsors: [], offers: [], nextId: 1, totals: { prize: 0, sponsor: 0, job: 0, spent: 0 }, last: null, log: [] };
+  return { v: 1, cash, reputation: 5, repBoost: 0, repBase: 5, job: true, sponsors: [], offers: [], nextId: 1, totals: { prize: 0, sponsor: 0, job: 0, spent: 0 }, last: null, log: [] };
 }
 export const finOf = (career) => career.fin ?? createFinance();
 
@@ -55,16 +47,7 @@ const repGain = (tier, text) => (text === 'Sieger' ? TIER_REP[tier] : text === '
 
 // ---- Wochenabrechnung ---------------------------------------------------------
 
-export const staffActive = (fin) => fin.cash >= 0;
-export function trainingOpts(fin) {
-  if (!staffActive(fin)) return {};
-  const c = STAFF.coach[fin.coach];
-  const p = STAFF.physio[fin.physio];
-  return { boost: c.boost, fragilityMul: p.fragility, recoveryMul: p.recovery };
-}
-/** Trainingsplan, wie er wirklich läuft: mit Nebenjob fallen die letzten Tage aus. */
-export const effectivePlan = (fin, plan) => (fin.job ? plan.map((a, i) => (i >= plan.length - JOB_REST_SLOTS ? 'rest' : a)) : plan);
-export const weeklyCost = (fin) => LIVING + (staffActive(fin) ? STAFF.coach[fin.coach].cost + STAFF.physio[fin.physio].cost : 0);
+export const weeklyCost = () => LIVING;
 
 /** Kann der Spieler sich das Turnier leisten? (Startgeld + Reise, die Kasse darf dadurch nicht negativ werden.) */
 export function canAfford(fin, evId) {
@@ -95,10 +78,6 @@ export function settleWeek(fin, { week, rank, rows = [] }) {
   if (fin.job) { add('Nebenjob', JOB_PAY); totals.job += JOB_PAY; }
   const living = LIVING;
   add('Lebenshaltung', -living); totals.spent += living;
-  if (staffActive({ ...fin, cash: fin.cash })) {
-    const sc = STAFF.coach[fin.coach].cost + STAFF.physio[fin.physio].cost;
-    add('Trainer und Physio', -sc); totals.spent += sc;
-  }
 
   // Sponsoren: wöchentliche Zahlung, Titelprämie, Vertragsende bei verfehlter Bedingung oder Laufzeit
   const sponsors = [];
@@ -159,19 +138,6 @@ export function acceptOffer(fin, offerId, week) {
 }
 export const declineOffer = (fin, offerId) => ({ ...fin, offers: fin.offers.filter((x) => x.id !== offerId) });
 
-// ---- Einstellungen und Käufe ------------------------------------------------------
+// ---- Einstellungen ----------------------------------------------------------------------------
 
 export const setJob = (fin, on) => ({ ...fin, job: !!on });
-export function setStaff(fin, kind, level) {
-  if (!STAFF[kind]?.[level]) throw new Error('Unbekannte Stufe');
-  return { ...fin, [kind]: level };
-}
-
-/** Kauft ein Ausrüstungsteil (ersetzt das alte). part: { weight|shape|length, tier }. */
-export function buyGear(career, kind, part) {
-  const fin = finOf(career);
-  const price = partPrice(kind, part.tier);
-  if (fin.cash < price) throw new Error('Nicht genug Geld');
-  const gear = { ...(career.gear ?? DEFAULT_GEAR), [kind]: part };
-  return { ...career, gear, fin: { ...fin, cash: fin.cash - price, totals: { ...fin.totals, spent: fin.totals.spent + price }, log: fin.log } };
-}

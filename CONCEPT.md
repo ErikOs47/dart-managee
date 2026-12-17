@@ -1,6 +1,6 @@
 # Darts Manager – Solo Career: Konzept und Architektur
 
-Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amateur zur Nummer 1 der Welt. Jeden Dart wählt und wirft der Spieler selbst (optional automatisch simuliert). Kein Clubmanagement, kein Mehrspieler.
+Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amateur zur Nummer 1 der Welt. **Real-Life-Karriere:** Du wirfst echte Darts am echten Board und tippst die Ergebnisse ein; die App führt Welt, Turniere, Kalender, Rangliste und Finanzen, die Gegner sind simuliert. Die Simulation des eigenen Spielers (virtuelles Training, Ausrüstung, Trainer/Physio, Ermüdung, virtuelle Matches, „Simulieren“) wurde entfernt; die Abschnitte dazu unten sind Entwurfsgeschichte. Kein Clubmanagement, kein Mehrspieler.
 
 ## 1. Status
 
@@ -160,13 +160,12 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
   Der Weg ist durch die Spielstärke begrenzt (Karte ab etwa Ø 62–70, je nach Feld), nicht durch die Turnierstruktur. Normale Talente (Talent 40–90 gleichverteilt) wachsen etwa 3 % unter der Kurve von `careerProgress` (zu Ø 36–46 mit 18, 59–72 mit 26, 63–76 mit 30), die Welt selbst entwickelt sich aber nach derselben Logik, der Mensch ist also nicht benachteiligt. Folge: Die schwächere Hälfte der „normalen“ Talente bleibt Semiprofi.
 - **Schnelles Modell, persönliche Abweichungen:** Druckfaktor, Verschleiß und Frische vor dem Match wirken als Fähigkeitspunkte je Leg (nur die Abweichung vom Durchschnitt, der Normalfall steckt schon in den Koeffizienten). Test gegen die volle Simulation (extreme Paare Druck 0,7 gegen 1,4, Verschleiß 0,8 gegen 1,3, Ausdauer 40): Siegquote weicht um höchstens ~3 Prozentpunkte ab, Tests lassen 6 zu. Der Druck in einem Leg ist vereinfacht (Spielstandslage + Grundwert 0,1 für „Finish in Reichweite“, `PRESS_SCALE` 0,5 per Messung).
 
-## 7. Ökonomie und Ausrüstung (Phase 5, umgesetzt: `economy.js`, `gear.js`)
+## 7. Ökonomie (Phase 5, `economy.js`; Trainer, Physio, Ausrüstung und Trainingstage entfielen mit der Entfernung der Eigensimulation)
 
-- **Einnahmen:** Preisgeld je Runde, Sponsoren (Angebot alle 8 Wochen, 6 Wochen gültig; Wochenzahlung (20 + 0,05·Ruf²) ±20 %, Titelbonus, Laufzeit 26/52/104 Wochen, Kündigung bei Ranglistenplatz schlechter als Grenze), Nebenjob (130 €/Woche, macht die letzten 2 Trainingstage zu Ruhe).
-- **Ausgaben:** Lebenshaltung 120 €/Woche, Startgeld und Reise je Turnierstufe (`EVENT_COSTS`), Trainer (Gewinn je Einheit 1,08/1,16) und Physio (Verletzungsrisiko 0,85/0,7, Erholung 1,05/1,1). Startkapital 2000 €.
-- **Pleite = Hindernis, kein Game-Over:** bei negativer Kasse ruhen Trainer/Physio, bezahlte Turniere sind gesperrt. Rutscht man ohne Nebenjob ins Minus, geht die Figur automatisch wieder arbeiten (`forcedJob`), sonst gäbe es keinen Weg zurück.
+- **Einnahmen:** Preisgeld je Runde, Sponsoren (Angebot alle 8 Wochen, 6 Wochen gültig; Wochenzahlung (20 + 0,05·Ruf²) ±20 %, Titelbonus, Laufzeit 26/52/104 Wochen, Kündigung bei Ranglistenplatz schlechter als Grenze), Nebenjob (130 €/Woche).
+- **Ausgaben:** Lebenshaltung 120 €/Woche, Startgeld und Reise je Turnierstufe (`EVENT_COSTS`). Startkapital 2000 €.
+- **Pleite = Hindernis, kein Game-Over:** bei negativer Kasse sind bezahlte Turniere gesperrt. Rutscht man ohne Nebenjob ins Minus, geht die Figur automatisch wieder arbeiten (`forcedJob`), sonst gäbe es keinen Weg zurück.
 - **Reputation:** Grundwert aus dem Ranglistenplatz plus abklingender Schub durch Titel; schaltet bessere Sponsorangebote frei.
-- **Ausrüstung:** Barrel (Gewicht 18–28 g), Flight (Standard/Slim/Kite/Pear), Shaft (kurz/mittel/lang), je 3 Stufen. Das ideale Gewicht, die beste Flightform und der Shaft sind pro Karriere (Seed) verborgen; der Spieler spürt nur Worte („mäßig“, …), `gearOffsets` wirken klein auf Scoring/Doppel/Konstanz. Kein Teil ersetzt ein Attribut.
 - **Messung (Autopilot, 10 Jahre, immer das höchste leistbare Turnier, Sponsoren angenommen):** Kasse am Ende Jahr 1 zwischen 150 und 1900 €, Talent 40: 58 k, Talent 56: 112 k, Talent 79: 384 k nach 10 Jahren. Ohne Nebenjob kurzzeitig 5 Pleitewochen, danach Zwangsjob. Der Frühspiel-Druck stimmt; spätere Kassenstände sind hoch, weil das Preisgeld der Modellwelt großzügig ist (Modellwerte, keine reale Quelle). Nachjustierbar über `EVENT_COSTS`, `LIVING`, Preisgeldtabellen.
 - **Bewusst nicht umgesetzt:** Exhibitions (im Konzept genannt, aber noch keine Einladungslogik), Spitzen/Tips als Ausrüstungsteil.
 
@@ -211,8 +210,7 @@ src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
   history.js    Matchchronik, Rekorde, Bilanz, Verlauf
   saves.js      Spielstände, Export/Import
   reallife.js   Real-Life: Logbuch, Schätzung der Werte, Match mit eingetippten Aufnahmen
-  economy.js    Kasse, Kosten, Sponsoren, Reputation, Personal
-  gear.js       Barrel/Flight/Shaft, verborgene Passung
+  economy.js    Kasse, Kosten, Sponsoren, Reputation
   tournament.js Turnierformate (K.-o., Gruppen, Liga) als JSON-Zustandsmaschine
   calendar.js   Turnierkalender, Berechtigung, Feldbesetzung
   opponents.js  Gegnerprofile (Phase 1: handgebaut)
@@ -229,7 +227,6 @@ core/ranking.js     Preisgeld-Rangliste, Tourkarten
 core/tournament.js  Formate, Setzung, Auslosung, Rundenablauf
 core/calendar.js    Wochenraster, Termine, Anmeldung
 core/economy.js     Preisgeld, Sponsoren, Ausgaben
-core/gear.js        Ausrüstung → Modifikatoren im Wurfmodell
 core/quicksim.js    schnelles ergebnisbasiertes Match-Modell (KI gegen KI)
 core/career.js      Spielstand, Saison-Schleife, Ereignisse
 core/save.js        Versionierung und Migration der Spielstände
