@@ -212,3 +212,28 @@ details summary { cursor: pointer; padding: 4px 0; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .drillgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
 .drillgrid button { text-align: left; min-height: 44px; }
+
+/* Dashboard */
+.weekbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; margin: 12px 0; border: 1px solid var(--line, #2a3340); border-radius: 10px; background: rgba(255,255,255,.03); }
+.weekbar > div:first-child { display: grid; }
+.dgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+.dtile { position: relative; display: grid; gap: 6px; align-content: start; text-align: left; padding: 12px 26px 12px 12px; min-height: 104px; min-width: 0; overflow-wrap: anywhere; border: 1px solid var(--line, #2a3340); border-radius: 12px; background: rgba(255,255,255,.04); color: inherit; font: inherit; cursor: pointer; }
+.dtile:hover, .dtile:focus-visible { border-color: #3ddc84; background: rgba(61,220,132,.07); outline: none; }
+.dtile .dt { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #8b98a8); }
+.dtile .dv { font-size: 18px; }
+.dtile .go { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 24px; color: var(--muted, #8b98a8); }
+.dtile.hot { border-color: #f5a623; }
+.dtile .hot { color: #f5a623; }
+.dtile .arow { margin: 0; display: grid; grid-template-columns: 52px 1fr 26px; gap: 6px; align-items: center; }
+.dtile .mbar { min-width: 30px; }
+.badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: #3ddc84; color: #08140d; font-weight: 700; text-align: center; letter-spacing: 0; }
+.form { display: flex; gap: 4px; }
+.dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+.dot.w { background: #3ddc84; color: #08140d; }
+.dot.l { background: #e5484d; color: #fff; }
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary h3 { display: inline; }
+details > summary::after { content: ' ▾'; color: var(--muted, #8b98a8); }
+details[open] > summary::after { content: ' ▴'; }
+details > :not(summary) { margin-top: 10px; }
