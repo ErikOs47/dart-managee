@@ -12,7 +12,7 @@ import { listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, im
 import { RealMatch, createRealCareer, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS, CAREER_VERSION } from './core/reallife.js';
 import { RealMatchView, REAL_SAVE_KEY, formatText } from './ui/real-ui.js';
 import { DrillView, DRILL_SAVE_KEY } from './ui/drill-ui.js';
-import { scoringSession, bobsSession } from './core/drills.js';
+import { startDrill as newDrill, drillSession, CATALOG } from './core/drills.js';
 
 const app = document.getElementById('app');
 let view = null;
@@ -90,7 +90,7 @@ function openTraining() {
     onSave: saveCareer,
     onTest: (c) => startRealTest(c),
     onExhibition: (id, c) => startRealExhibition(id, c, world),
-    onDrill: (kind, c) => startDrill(kind, null),
+    onDrill: (key) => startDrill(key),
     onExit: menu,
     opponents: OPPONENTS,
     onPlay: (oppId, formatId, c) => startRealFriendly(oppId, formatId, c),
@@ -164,18 +164,16 @@ function finishRealExhibition(match, offerId, opp) {
   saveCareer(logMatch(booked, { opp: { id: opp.id, name: opp.name }, won, legs: [l[0], l[1]], stats: humanStats(match), ev: 'Exhibition', friendly: true }));
 }
 
-// Trainingsspiele (Scoring-Runde, Bob's 27)
-function startDrill(kind, state) {
+// Trainingsspiele: Zustand aus core/drills.js; beim Speichern wird eine Sitzung ins Real-Life-Protokoll geschrieben
+function startDrill(key, state = null) {
   view?.destroy();
   view = new DrillView(app, {
-    kind, state,
+    state: state ?? newDrill(key, { seed: (Math.random() * 2 ** 31) >>> 0 }),
     onExit: openTraining,
     onFinish: (st) => {
       const career = loadCareer();
-      if (career?.real) {
-        const session = kind === 'scoring' ? scoringSession(career.week, st) : bobsSession(career.week, st);
-        saveCareer(recordSession(career, session));
-      }
+      const session = career?.real ? drillSession(career.week, st) : null;
+      if (session) saveCareer(recordSession(career, session));
       openTraining();
     },
   });
@@ -307,7 +305,7 @@ function menu() {
       <h1>Darts Manager</h1>
       <p class="sub">Deine Real-Life-Karriere: du wirfst echte Darts, die App führt Welt, Turniere und Gegner</p>
       ${career ? `<div class="card"><b>${esc(career.player.name)}</b><p class="muted">${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button></div>` : ''}
-      ${drillSaved ? '<div class="card"><b>Laufendes Trainingsspiel</b><p class="muted">' + (drillSaved.kind === 'scoring' ? 'Scoring-Runde' : "Bob's 27") + '</p><button class="primary" id="resume-drill">Fortsetzen</button></div>' : ''}
+      ${drillSaved ? '<div class="card"><b>Laufendes Trainingsspiel</b><p class="muted">' + (CATALOG.find((x) => x.key === drillSaved.key)?.label ?? 'Übung') + '</p><button class="primary" id="resume-drill">Fortsetzen</button></div>' : ''}
       ${realSaved ? `<div class="card"><b>Laufendes Match</b><p class="muted">gegen ${esc(realSaved.match.players[1].name)}</p><button class="primary" id="resume-real">Fortsetzen</button></div>` : ''}
       ${slotsCard(slots)}
       <div class="card"><b>Neue Karriere</b>
@@ -318,7 +316,7 @@ function menu() {
       </div>
     </main>`;
   app.querySelector('#career-go')?.addEventListener('click', openTraining);
-  app.querySelector('#resume-drill')?.addEventListener('click', () => startDrill(drillSaved.kind, drillSaved.state));
+  app.querySelector('#resume-drill')?.addEventListener('click', () => startDrill(drillSaved.key, drillSaved));
   app.querySelector('#resume-real')?.addEventListener('click', () => resumeReal(realSaved));
   app.querySelector('#real-new')?.addEventListener('click', () => {
     const name = app.querySelector('#real-name')?.value.trim() || 'Du';

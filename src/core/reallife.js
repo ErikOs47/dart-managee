@@ -69,6 +69,7 @@ export function estimate(real, week) {
   let rawTries = 0;
   for (const s of real.sessions) {
     const w = w0(s.week);
+    if (s.info) continue; // reines Protokoll (z. B. Around the Clock)
     tries += w * s.tries; hits += w * s.hits; rawTries += s.tries;
     if (s.dblOnly) continue; // reine Doppelübung (Bob's 27): sagt nichts über den Average
     darts += w * s.darts; points += w * s.points; rawDarts += s.darts;

@@ -5,6 +5,7 @@ import { humanCalendar, pendingOf, HUMAN_ID } from '../core/world.js';
 import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable } from '../core/calendar.js';
 import { finOf, canAfford, canAffordExhibition, eventCost, weeklyCost, acceptOffer, declineOffer, setJob, MAX_SPONSORS, LIVING, JOB_PAY } from '../core/economy.js';
 import { COUNTRIES } from '../core/names.js';
+import { CATALOG, measureOf } from '../core/drills.js';
 import { estimate, practiceSession, recordSession, advanceRealWeek, needsTest, TEST_LEGS } from '../core/reallife.js';
 import { recordsOf, headToHead, recent, titlesOf, trendOf } from '../core/history.js';
 import { lineChart } from './chart.js';
@@ -65,7 +66,7 @@ export class TrainingView {
     const tested = e.known;
     const rows = [['scoring', 'Scoring'], ['doubles', 'Doppel']].map(([a, l]) => `<div class="arow"><span>${l}</span><div class="mbar"><i style="width:${tested ? p.ratings[a] : 0}%"></i></div><b>${tested ? Math.round(p.ratings[a]) : '–'}</b><em class="muted">${!tested ? '' : a === 'scoring' ? `Ø ${fmt1(e.avg)}` : `${Math.round(e.dbl * 100)} %`}</em></div>`).join('');
     const test = needsTest(real);
-    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">W${s.week}</span> ${s.kind === 'match' ? (s.friendly ? 'Freundschaftsspiel' : 'Match') : s.kind === 'test' ? 'Testphase' : 'Training'}: ${s.darts} Darts, Ø ${fmt1((s.points / s.darts) * 3)}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
+    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">W${s.week}</span> ${s.kind === 'match' ? (s.friendly ? 'Freundschaftsspiel' : 'Match') : s.kind === 'test' ? 'Testphase' : s.kind === 'drill' ? s.name : 'Training'}: ${s.darts} Darts${s.dblOnly || s.info ? '' : `, Ø ${fmt1((s.points / s.darts) * 3)}`}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
@@ -110,10 +111,7 @@ export class TrainingView {
           ${this.exhibitionPanel(blocked)}
           <section class="panel wide">
             <h3>Trainingsspiele (zählen für deine Werte, nicht für die Rangliste)</h3>
-            <div class="drills">
-              <div><b>Scoring-Runde</b><p class="muted small">20 Aufnahmen frei auf Scoring (meist T20), jede Aufnahme eintippen. Liefert Average.</p><button data-act="drill-scoring" ${test ? 'disabled' : ''}>Starten</button></div>
-              <div><b>Bob's 27</b><p class="muted small">D1 bis D20, je 3 Darts, Treffer zählen. Liefert Doppelquote (ohne Finish-Druck, fällt meist höher aus als im Match).</p><button data-act="drill-bobs27" ${test ? 'disabled' : ''}>Starten</button></div>
-            </div>
+            ${this.drillCatalog(test)}
             <p class="small"><b>Trainingsmatch gegen einen Gegner</b></p>
             <div class="slots">
               <label>Gegner<select id="opp">${this.opponents.map((o) => `<option value="${o.id}">${esc(o.name)} · ${esc(o.tier)}</option>`).join('')}</select></label>
@@ -123,6 +121,13 @@ export class TrainingView {
           </section>
         </div>
       </main>`;
+  }
+
+  drillCatalog(test) {
+    const label = { avg: 'Average', doubles: 'Doppelquote', none: 'nur Protokoll' };
+    const groups = [...new Set(CATALOG.map((c) => c.group))];
+    return groups.map((g) => `<p class="small"><b>${esc(g)}</b></p><div class="drillgrid">${CATALOG.filter((c) => c.group === g).map((c) => `<button data-act="drill" data-key="${c.key}" ${test ? 'disabled' : ''}>${esc(c.label)}<span class="muted small"> · ${label[measureOf(c)]}</span></button>`).join('')}</div>`).join('')
+      + '<p class="muted small">„Average“ und „Doppelquote“ fließen in deine Werte ein, „nur Protokoll“ nicht. Doppelübungen zählen nur für die Doppelquote, nie für den Average. Regeln und Quellen stehen in CONCEPT.md.</p>';
   }
 
   exhibitionPanel(blocked) {
@@ -164,8 +169,7 @@ export class TrainingView {
     else if (act === 'short') { this.c = { ...this.c, real: { ...this.c.real, short: !this.c.real.short } }; this.persist(); this.render(); }
     else if (act === 'world-play') this.onPlayWorld(this.c);
     else if (act.startsWith('rows-')) { this.rows = Number(act.slice(5)); this.render(); }
-    else if (act === 'drill-scoring') this.onDrill('scoring', this.c);
-    else if (act === 'drill-bobs27') this.onDrill('bobs27', this.c);
+    else if (act === 'drill') this.onDrill(e.target.closest('[data-act]').dataset.key, this.c);
     else if (act === 'exhib') this.onExhibition(e.target.closest('[data-act]').dataset.id, this.c);
     else if (act === 'play') this.onPlay(this.root.querySelector('#opp').value, this.root.querySelector('#fmt').value, this.c);
   }

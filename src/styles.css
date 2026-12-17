@@ -210,3 +210,5 @@ table.cal ul.log li { margin-bottom: 8px; }
 .drill input[type=number] { font-size: 22px; width: 100%; }
 details summary { cursor: pointer; padding: 4px 0; }
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.drillgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.drillgrid button { text-align: left; min-height: 44px; }
