@@ -11,6 +11,7 @@ Einzelkarriere im Browser, inspiriert von Football Manager: vom unbekannten Amat
 | **3** | Welt: Spielergenerierung, Rangliste, Nachwuchs/Karriereende, schnelles KI-Modell | **fertig** |
 | **4** | Turniere: Formate, Qualifikation, Tourkarte, Kalender, Mensch als Teilnehmer | **fertig** |
 | **5** | Ökonomie: Preisgeld, Sponsoren, Ausgaben, Ausrüstung | **fertig, 271 Tests (ohne Exhibitions)** |
+| **5b** | Real-Life-Modus: eigene echte Würfe als Quelle der Werte, Matches mit eingetippten Aufnahmen | **fertig** |
 | 6 | Rivalitäten, Rekorde, Historie, Karriere-Spielstände | offen |
 | 7 | Feinschliff: Balancing, Onboarding, Mobil, Performance | offen |
 
@@ -169,6 +170,17 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Messung (Autopilot, 10 Jahre, immer das höchste leistbare Turnier, Sponsoren angenommen):** Kasse am Ende Jahr 1 zwischen 150 und 1900 €, Talent 40: 58 k, Talent 56: 112 k, Talent 79: 384 k nach 10 Jahren. Ohne Nebenjob kurzzeitig 5 Pleitewochen, danach Zwangsjob. Der Frühspiel-Druck stimmt; spätere Kassenstände sind hoch, weil das Preisgeld der Modellwelt großzügig ist (Modellwerte, keine reale Quelle). Nachjustierbar über `EVENT_COSTS`, `LIVING`, Preisgeldtabellen.
 - **Bewusst nicht umgesetzt:** Exhibitions (im Konzept genannt, aber noch keine Einladungslogik), Spitzen/Tips als Ausrüstungsteil.
 
+## 7b. Real-Life-Modus (`reallife.js`, `ui/real-ui.js`)
+
+Du spielst die Karriere selbst: Matches und Übung am echten Board, die App führt Welt, Turniere, Kalender, Rangliste und Finanzen.
+
+- **Start:** eigene Karriere mit Selbsteinschätzung (typischer Average, Doppelquote, Konstanz/Nerven/Ausdauer). Die Welt ist dieselbe wie im Simulationsmodus; ein Hobbyspieler (Ø ~45) beginnt am unteren Ende.
+- **Match:** `RealMatch` erweitert `Match`. Du tippst jede Aufnahme (0–180) ein, bei Finish die benötigten Darts, optional die Darts auf Doppel; Überwerfen oder Rest 1 zählt als Bust. Der Gegner wirft im Wurfmodell (Druck, Müdigkeit, Tagesform wie sonst). Statistik (Average, First 9, Doppelquote, 100+/140+/180) kommt aus denselben Aufnahmen wie im Simulationsmatch. Rückgängig (12 Schritte), Pause/Fortsetzen (eigener Spielstand `darts:realmatch`) sind eingebaut.
+- **Werte aus echten Würfen:** Scoring ← Match-Average, Doppel ← Doppelquote, beides über Tabellen, die aus der Matchsimulation gemessen sind (Average 28,5/47/74,6/94,9 ↔ Attribut 15/45/75/95; Doppelquote 4,4/11/25,8/37,8 % ↔ 15/45/75/95). Bayes-Mischung: Selbsteinschätzung zählt wie 240 Darts bzw. 25 Doppelversuche, echte Sitzungen kommen dazu, alles halbiert sich nach 26 Wochen. Training zählt nur, wenn du es einträgst (Darts, Punkte, Doppelversuche/-treffer, 180er).
+- **Was nicht gemessen wird (ehrlich):** Konstanz, Mental, Ausdauer. Die Simulation zeigt, dass die Standardabweichung der Aufnahmen kaum von der Konstanz abhängt (≈ 34 bei Konstanz 10 bis 90), und Mental/Ausdauer lassen sich nicht von Zufall und Tagesform trennen. Diese drei bleiben Selbsteinschätzung und wirken nur bei „Simulieren“. Training, Erschöpfung, Verletzungen, Trainer/Physio und Ausrüstung entfallen (die Ausrüstung hast du in der Hand).
+- **Zeit:** „Woche abschließen“ geht erst, wenn kein Turnierspiel offen ist. Optional Kurzformat (Legs und Sätze halbiert); der Turnierbaum bekommt dann ein Ergebnis im vollen Format (Sieger volles Maß, Verlierer seine echten Legs, höchstens Maß − 1). „Simulieren“ bleibt für Spiele, die du nicht werfen willst.
+- **Grenzen:** Die Eingaben prüft niemand außer dir; Kalibrierung gilt für das Wurfmodell, nicht für reale Statistiken (reale Spieler streuen anders). Die Tabellen sind Modellwerte.
+
 ## 8. Technische Architektur
 
 Vanilla-JavaScript (ES-Module), Vite, Vitest. Kein UI-Framework (wie im Schwesterprojekt). Zielplattform: Desktop-Browser, später als PWA.
@@ -185,6 +197,7 @@ src/core/       reine Logik, ohne DOM und Netz, vollständig testbar
   ai.js         Zielwahl der KI mit Stilprofil
   stats.js      Statistik aus den Aufnahmen
   sim.js        automatische Simulation
+  reallife.js   Real-Life: Logbuch, Schätzung der Werte, Match mit eingetippten Aufnahmen
   economy.js    Kasse, Kosten, Sponsoren, Reputation, Personal
   gear.js       Barrel/Flight/Shaft, verborgene Passung
   tournament.js Turnierformate (K.-o., Gruppen, Liga) als JSON-Zustandsmaschine

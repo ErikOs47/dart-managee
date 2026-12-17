@@ -135,3 +135,21 @@ table.cal ul.log li { margin-bottom: 8px; }
 
 .cash { font-variant-numeric: tabular-nums; font-weight: 600; }
 .cash.neg { color: #d9534f; }
+
+/* Real-Life-Modus */
+.real { max-width: 760px; margin: 0 auto; padding: 14px; display: grid; gap: 12px; }
+.rgrid { display: grid; gap: 12px; }
+.rscores { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rs { background: var(--panel2); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; display: grid; }
+.rs span { color: var(--muted); font-size: 13px; }
+.rs b { font-size: 56px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.rs.me { border-left: 4px solid #4cc9f0; } .rs.opp { border-left: 4px solid #f9c74f; }
+.rs.active { box-shadow: 0 0 0 1px var(--accent) inset; }
+.entry { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 8px 0; }
+.entry label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.entry input { font: inherit; font-size: 24px; padding: 8px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; width: 100%; }
+.feed li { padding: 2px 0; } .feed .me { color: #4cc9f0; } .feed .opp { color: #f9c74f; }
+.result { padding: 10px; border: 1px solid var(--line); border-radius: 10px; margin-top: 8px; }
+.logform { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.logform label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
+.logform input { font: inherit; padding: 7px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; width: 100%; }

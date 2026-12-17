@@ -17,6 +17,7 @@ import {
   gearOf, gearPrefs, gearFeel, gearOffsets, describePart, partPrice, BARREL_WEIGHTS, FLIGHTS, SHAFTS, TIER_NAMES as GEAR_TIERS, FLIGHT_LABELS, SHAFT_LABELS,
 } from '../core/gear.js';
 import { COUNTRIES } from '../core/names.js';
+import { estimate, practiceSession, recordSession, advanceRealWeek } from '../core/reallife.js';
 import { esc, fmt1 } from './dom.js';
 
 export const CAREER_KEY = 'darts:career';
@@ -58,7 +59,8 @@ export class TrainingView {
     if (this.tab === 'welt' && this.world) return this.renderWorld();
     if (this.tab === 'kalender' && this.world) return this.renderCalendar();
     if (this.tab === 'finanzen') return this.renderFinance();
-    if (this.tab === 'ausruestung') return this.renderGear();
+    if (this.tab === 'ausruestung' && !this.c.real) return this.renderGear();
+    if (this.tab === 'training' && this.c.real) return this.renderReal();
     const p = this.p;
     const prev = this.preview();
     const injured = p.injuredWeeks > 0;
@@ -119,6 +121,75 @@ export class TrainingView {
         </div>
       </main>`;
     this.bind();
+  }
+
+  saveLog() {
+    const v = (id) => this.root.querySelector(id)?.value;
+    try {
+      const s = practiceSession(this.c.week, { darts: v('#l-darts'), points: v('#l-points'), tries: v('#l-tries'), hits: v('#l-hits'), c180: v('#l-180') });
+      this.c = recordSession(this.c, s);
+      this.notice = null;
+      this.persist();
+    } catch (err) { this.notice = err.message; }
+    this.render();
+  }
+
+  renderReal() {
+    const p = this.p;
+    const real = this.c.real;
+    const e = estimate(real, this.c.week);
+    const injuredNote = '';
+    const blocked = !!this.pending();
+    const rows = [['scoring', 'Scoring'], ['doubles', 'Doppel']].map(([a, l]) => `<div class="arow"><span>${l}</span><div class="mbar"><i style="width:${p.ratings[a]}%"></i></div><b>${Math.round(p.ratings[a])}</b><em class="muted">${a === 'scoring' ? `Ø ${fmt1(e.avg)}` : `${Math.round(e.dbl * 100)} %`}</em></div>`).join('')
+      + ['consistency', 'mental', 'stamina'].map((a) => `<div class="arow"><span>${ATTR_LABELS[a]}</span><div class="mbar"><i style="width:${p.ratings[a]}%"></i></div><b>${Math.round(p.ratings[a])}</b><em class="muted">geschätzt</em></div>`).join('');
+    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">W${s.week}</span> ${s.kind === 'match' ? 'Match' : 'Training'}: ${s.darts} Darts, Ø ${fmt1((s.points / s.darts) * 3)}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
+    this.root.innerHTML = `
+      <main class="career">
+        <header class="chead">
+          <div><h1>${esc(p.name)}</h1><span class="muted">Real-Life · ${Math.floor(p.age)} Jahre · Woche ${this.c.week}</span></div>
+          <div class="actions">${this.tabs()}<button data-act="menu">Zum Menü</button></div>
+        </header>
+        <div class="cgrid">
+          <section class="panel">
+            <h3>Deine Werte (aus echten Würfen)</h3>
+            ${rows}
+            <p class="muted small">Scoring und Doppel schätzt die App aus deinen eingetragenen Würfen, gemischt mit deiner Selbsteinschätzung (Ø ${fmt1(real.prior.avg)}, Doppel ${Math.round(real.prior.dbl * 100)} %). Datenbasis: ${e.rawDarts} Darts, ${e.rawTries} Doppelversuche aus ${e.sessions} Sitzungen. Je mehr du einträgst, desto weniger zählt die Selbsteinschätzung; Daten, die älter als ein halbes Jahr sind, zählen nur noch halb. Konstanz, Mental und Ausdauer sind Selbsteinschätzung: sie lassen sich aus Aufnahmen nicht verlässlich messen und wirken nur bei „Simulieren“.</p>
+          </section>
+          <section class="panel">
+            <h3>Training protokollieren</h3>
+            <div class="logform">
+              <label>Darts geworfen<input id="l-darts" type="number" min="3" inputmode="numeric" placeholder="z. B. 300"></label>
+              <label>Punkte gesamt<input id="l-points" type="number" min="0" inputmode="numeric" placeholder="z. B. 5100"></label>
+              <label>Doppelversuche<input id="l-tries" type="number" min="0" inputmode="numeric" placeholder="optional"></label>
+              <label>Doppeltreffer<input id="l-hits" type="number" min="0" inputmode="numeric" placeholder="optional"></label>
+              <label>180er<input id="l-180" type="number" min="0" inputmode="numeric" placeholder="optional"></label>
+            </div>
+            ${this.notice ? `<p class="bad small">${esc(this.notice)}</p>` : ''}
+            <p class="muted small">Zum Beispiel aus einer Trainings-App oder einem Zettel. Punkte gesamt = alle Punkte, die du in diesen Darts erzielt hast (Average = Punkte ÷ Darts × 3). Für die Doppelquote zählen nur Darts, die auf ein Doppel gingen.</p>
+            <div class="actions"><button class="primary" data-act="log-save">Einheit speichern</button></div>
+            <ul class="log">${hist || '<li class="muted">Noch keine Sitzung. Matches gegen die Welt zählen automatisch mit.</li>'}</ul>
+            ${injuredNote}
+          </section>
+          ${this.pendingPanel()}
+          <section class="panel wide">
+            <h3>Zeit</h3>
+            <p class="small">Eine Woche ist so lang, wie du willst: Du spielst echte Turnierspiele und Übungseinheiten und gehst dann zur nächsten Woche. Preisgeld und Kosten laufen wie im normalen Spiel.</p>
+            <label class="small"><input type="checkbox" data-act="short" ${real.short ? 'checked' : ''}> Kurzformat: Legs und Sätze halbiert, damit ein Turnierabend machbar bleibt (Gegner gegeneinander spielen weiter das volle Format).</label>
+            <div class="actions">
+              <button class="primary" data-act="week" ${blocked ? 'disabled' : ''}>Woche abschließen</button>
+              <button data-act="weeks4" ${blocked ? 'disabled' : ''}>4 Wochen</button>
+            </div>
+          </section>
+          <section class="panel wide">
+            <h3>Freundschaftsspiel (zählt für deine Werte, nicht für die Rangliste)</h3>
+            <div class="slots">
+              <label>Gegner<select id="opp">${this.opponents.map((o) => `<option value="${o.id}">${esc(o.name)} · ${esc(o.tier)}</option>`).join('')}</select></label>
+              <label>Format<select id="fmt"><option value="legs3">Erster auf 3 Legs</option><option value="legs5" selected>Erster auf 5 Legs</option><option value="sets2">2 Gewinnsätze</option></select></label>
+              <div class="actions" style="align-self:end"><button class="primary" data-act="play">Match starten</button></div>
+            </div>
+          </section>
+        </div>
+      </main>`;
   }
 
   attrRow(a, prev) {
@@ -196,6 +267,8 @@ export class TrainingView {
     else if (act === 'buy') this.buy(e.target.closest('[data-act]').dataset);
     else if (act === 'enter') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), e.target.closest('[data-act]').dataset.ev); this.render(); }
     else if (act === 'leave') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), null); this.render(); }
+    else if (act === 'log-save') this.saveLog();
+    else if (act === 'short') { this.c = { ...this.c, real: { ...this.c.real, short: !this.c.real.short } }; this.persist(); this.render(); }
     else if (act === 'world-play') this.onPlayWorld(this.c);
     else if (act === 'world-sim') this.simulate();
     else if (act.startsWith('rows-')) { this.rows = Number(act.slice(5)); this.render(); }
@@ -211,9 +284,9 @@ export class TrainingView {
     let played = 0;
     for (let i = 0; i < n; i++) {
       const fin = finOf(this.c);
-      const r = playWeek(this.c, effectivePlan(fin, this.c.plan), trainingOpts(fin));
+      const r = this.c.real ? { career: advanceRealWeek(this.c), report: { fatigueAfter: 0 } } : playWeek(this.c, effectivePlan(fin, this.c.plan), trainingOpts(fin));
       this.c = r.career;
-      this.last = r.report;
+      this.last = this.c.real ? null : r.report;
       played++;
       this.persist();
       if (this.world && this.onStep) {
@@ -257,7 +330,7 @@ export class TrainingView {
   tabs() {
     const cash = `<span class="cash ${finOf(this.c).cash < 0 ? 'bad' : ''}" title="Kasse">${eur(finOf(this.c).cash)}</span>`;
     if (!this.world) return cash;
-    return `${cash}<button class="${this.tab === 'training' ? 'primary' : ''}" data-act="tab-training">Training</button><button class="${this.tab === 'kalender' ? 'primary' : ''}" data-act="tab-kalender">Kalender</button><button class="${this.tab === 'finanzen' ? 'primary' : ''}" data-act="tab-finanzen">Finanzen</button><button class="${this.tab === 'ausruestung' ? 'primary' : ''}" data-act="tab-ausruestung">Ausrüstung</button><button class="${this.tab === 'welt' ? 'primary' : ''}" data-act="tab-welt">Welt</button>`;
+    return `${cash}<button class="${this.tab === 'training' ? 'primary' : ''}" data-act="tab-training">${this.c.real ? 'Logbuch' : 'Training'}</button><button class="${this.tab === 'kalender' ? 'primary' : ''}" data-act="tab-kalender">Kalender</button><button class="${this.tab === 'finanzen' ? 'primary' : ''}" data-act="tab-finanzen">Finanzen</button>${this.c.real ? '' : `<button class="${this.tab === 'ausruestung' ? 'primary' : ''}" data-act="tab-ausruestung">Ausrüstung</button>`}<button class="${this.tab === 'welt' ? 'primary' : ''}" data-act="tab-welt">Welt</button>`;
   }
 
   renderWorld() {
@@ -336,14 +409,14 @@ export class TrainingView {
           </section>
           <section class="panel">
             <h3>Nebenjob</h3>
-            <p class="small">${fin.job ? `Du arbeitest nebenher: +${eur(JOB_PAY)} pro Woche, dafür fallen die letzten ${JOB_REST_SLOTS} Trainingstage aus (Sa, So werden Ruhe).` : 'Du bist Vollzeit-Spieler: volle Trainingswoche, aber kein Zusatzeinkommen.'}</p>
+            <p class="small">${fin.job ? `Du arbeitest nebenher: +${eur(JOB_PAY)} pro Woche${this.c.real ? '.' : `, dafür fallen die letzten ${JOB_REST_SLOTS} Trainingstage aus (Sa, So werden Ruhe).`}` : 'Du bist Vollzeit-Spieler: volle Trainingswoche, aber kein Zusatzeinkommen.'}</p>
             <div class="actions"><button data-act="job">${fin.job ? 'Job kündigen' : 'Wieder arbeiten'}</button></div>
           </section>
-          <section class="panel">
+          ${this.c.real ? '' : `<section class="panel">
             <h3>Trainer und Physio</h3>
             <p class="muted small">Trainer erhöht den Trainingsertrag (bis +16 %), Physio verbessert Erholung und senkt die Verletzungsanfälligkeit. Beide werden bei negativer Kasse ausgesetzt.</p>
             ${staffRow('coach', 'Trainer')}${staffRow('physio', 'Physio')}
-          </section>
+          </section>`}
           <section class="panel wide">
             <h3>Sponsoren (${fin.sponsors.length}/${MAX_SPONSORS})</h3>
             <ul class="log">${sponsors || '<li class="muted">Keine Verträge.</li>'}</ul>

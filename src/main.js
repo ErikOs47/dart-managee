@@ -9,6 +9,8 @@ import { finOf, settleWeek, canAfford } from './core/economy.js';
 import { applyGear, gearOf } from './core/gear.js';
 import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { createCareer, toMatchPlayer, applyMatchResult } from './core/player.js';
+import { RealMatch, createReal, applyReal, recordSession, matchSession, humanStats, scaleFormat } from './core/reallife.js';
+import { RealMatchView, REAL_SAVE_KEY, formatText } from './ui/real-ui.js';
 
 const app = document.getElementById('app');
 let view = null;
@@ -45,11 +47,12 @@ function bookCareerMatch(match, human, opp) {
 
 // Turnierspiele der Welt (Phase 4): Ergebnis in Karriere (Erschöpfung, Erfahrung) und Welt (Turnierbaum) buchen
 function bookWorldResult(career, last) {
+  if (career.real) return career; // Real-Life: Ermüdung/Erfahrung gibt es nicht, deine echten Würfe zählen
   return applyMatchResult(career, { legsPlayed: last.legsPlayed, opponentRatings: last.opponent.ratings, won: last.won });
 }
 
 // Spieler mit Ausrüstungszuschlägen: so tritt er im Match und in der Welt an
-const withGear = (career) => applyGear(career.player, gearOf(career), career.seed);
+const withGear = (career) => (career.real ? career.player : applyGear(career.player, gearOf(career), career.seed));
 
 function stepWithHuman(world, career) {
   return stepWorld(syncHuman(world, withGear(career)));
@@ -101,7 +104,89 @@ function openTraining() {
   });
 }
 
+// ---- Real-Life: eigene Aufnahmen eintippen, Gegner simuliert ---------------------------------------
+
+function realView(career, { opp, format, meta, match = null, feed = [], onFinished }) {
+  view?.destroy();
+  const me = toMatchPlayer(career.player);
+  const s = (Math.random() * 2 ** 31) >>> 0;
+  view = new RealMatchView(app, {
+    match,
+    feed,
+    build: (first) => new RealMatch({ players: [me, opp], format, seed: s, firstThrower: first }),
+    oppName: opp.name,
+    oppInfo: `Ø ${Math.round(((opp.ratings.scoring * 2 + opp.ratings.doubles) / 3))}${opp.tier ? ` · ${opp.tier}` : ''}`,
+    formatText: formatText(format),
+    meta,
+    onFinished,
+    onExit: openTraining,
+  });
+}
+
+// Freundschaftsspiel: zählt für deine Werte, nicht für die Rangliste
+function startRealFriendly(oppId, formatId, career) {
+  const opp = OPPONENTS.find((o) => o.id === oppId) ?? OPPONENTS[1];
+  const format = scaleFormat(FORMATS[formatId] ?? FORMATS.legs5, career.real.short);
+  realView(career, { opp, format, meta: { friendly: true, oppId, format }, onFinished: (m) => finishRealFriendly(m, oppId) });
+}
+
+function finishRealFriendly(match, oppId) {
+  const career = loadCareer();
+  if (!career?.real) return;
+  saveCareer(recordSession(career, matchSession(career.week, humanStats(match), { won: match.winner === 0, opp: oppId, friendly: true })));
+}
+
+function startRealWorld(world, career) {
+  const pm = pendingOf(world);
+  if (!pm) return openTraining();
+  const format = scaleFormat(pm.fmt, career.real.short);
+  realView(career, { opp: toMatchPlayer(pm.opponent), format, meta: { world: true, oppId: pm.opponent.id, format }, onFinished: (m) => finishRealWorld(m, pm.opponent.id) });
+}
+
+function finishRealWorld(match, oppId) {
+  const career = loadCareer();
+  const world = loadWorld();
+  const pm = world && pendingOf(world);
+  if (!career?.real || !pm || pm.opponent.id !== oppId) return; // schon verbucht (z. B. nach Neuladen)
+  const won = match.winner === 0;
+  const legs = [0, 0];
+  for (const r of match.legResults) legs[r.winner]++;
+  // Kurzformat: Der Turnierbaum rechnet im vollen Format. Der Sieger bekommt das volle Maß, der Verlierer behält seine echten Legs/Sätze (höchstens volles Maß − 1).
+  const full = pm.fmt;
+  const cap = (v, max) => Math.min(v, max - 1);
+  const mine = { legs: legs[0], sets: match.sets[0] };
+  const theirs = { legs: legs[1], sets: match.sets[1] };
+  const legPair = won ? [Math.max(mine.legs, full.legsToWinSet), cap(theirs.legs, full.legsToWinSet)] : [cap(mine.legs, full.legsToWinSet), Math.max(theirs.legs, full.legsToWinSet)];
+  const setPair = full.setsToWin > 1 ? (won ? [full.setsToWin, cap(theirs.sets, full.setsToWin)] : [cap(mine.sets, full.setsToWin), full.setsToWin]) : undefined;
+  const useReal = !career.real.short;
+  const r = resolveHumanMatch(syncHuman(world, career.player), {
+    winner: won ? HUMAN_ID : oppId,
+    legs: useReal ? [legs[0], legs[1]] : legPair,
+    sets: useReal ? (full.setsToWin > 1 ? [match.sets[0], match.sets[1]] : undefined) : setPair,
+  });
+  saveWorld(r.world);
+  const logged = recordSession(career, matchSession(career.week, humanStats(match), { won, opp: oppId }));
+  saveCareer(bookEconomy(bookWorldResult(logged, r.last), r.world, r));
+}
+
+function loadRealSaved() {
+  try { const raw = localStorage.getItem(REAL_SAVE_KEY); return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+
+function resumeReal(saved) {
+  const career = loadCareer();
+  if (!career?.real) return menu();
+  const m = RealMatch.fromJSON(saved.match);
+  const meta = saved.meta ?? {};
+  const opp = meta.world ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
+  realView(career, {
+    opp: { ...m.players[1], tier: opp.tier }, format: m.format, meta, match: m, feed: saved.feed ?? [],
+    onFinished: (mm) => (meta.world ? finishRealWorld(mm, meta.oppId) : finishRealFriendly(mm, meta.oppId)),
+  });
+}
+
 function startCareerMatch(oppId, formatId, career) {
+  if (career.real) return startRealFriendly(oppId, formatId, career);
   const opp = OPPONENTS.find((o) => o.id === oppId) ?? OPPONENTS[1];
   const s = (Math.random() * 2 ** 31) >>> 0;
   const match = new Match({ players: [toMatchPlayer(withGear(career)), opp], format: FORMATS[formatId] ?? FORMATS.legs5, seed: s, firstThrower: s % 2 });
@@ -117,6 +202,7 @@ function startCareerMatch(oppId, formatId, career) {
 
 // Offenes Turnierspiel im Matchbildschirm; das Ergebnis geht in den Turnierbaum der Welt
 function startWorldMatch(world, career) {
+  if (career.real) return startRealWorld(world, career);
   const pm = pendingOf(world);
   if (!pm) return openTraining();
   const s = (Math.random() * 2 ** 31) >>> 0;
@@ -187,16 +273,29 @@ function menu() {
   view?.destroy();
   view = null;
   const saved = loadSaved();
+  const realSaved = loadRealSaved();
   const career = loadCareer();
   app.innerHTML = `
     <main class="menu">
       <h1>Darts Manager</h1>
-      <p class="sub">Phase 4 · Turniere und Welt</p>
+      <p class="sub">Karriere, Turniere, Welt – simuliert oder mit echten Darts</p>
       <div class="card"><b>Karriere (Entwicklung)</b>
         ${career ? `<p class="muted">${esc(career.player.name)} · ${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button>` : ''}
         <label>Name<input id="career-name" value="${career ? '' : 'Du'}" placeholder="Du" maxlength="24"></label>
         <label>Talent<select id="career-arch"><option value="random">Zufällig (selten Wunderkind)</option><option value="normal">Normales Talent (Start mit 18)</option><option value="prodigy">Wunderkind (Start mit 17, schon Spitze)</option></select></label>
         <button class="${career ? 'ghost' : 'primary'}" id="career-new">${career ? 'Neue Karriere starten' : 'Karriere starten'}</button>
+      </div>
+      ${realSaved ? `<div class="card"><b>Laufendes Real-Life-Match</b><p class="muted">gegen ${esc(realSaved.match.players[1].name)}</p><button class="primary" id="resume-real">Fortsetzen</button></div>` : ''}
+      <div class="card"><b>Real-Life-Karriere (du wirfst echte Darts)</b>
+        ${career?.real ? '<p class="muted">Deine laufende Karriere ist eine Real-Life-Karriere.</p>' : ''}
+        <label>Name<input id="real-name" value="Du" maxlength="24"></label>
+        <label>Alter<input id="real-age" type="number" min="14" max="70" value="25"></label>
+        <label>Typischer 3-Dart-Average (Selbsteinschätzung)<input id="real-avg" type="number" min="15" max="110" value="45"></label>
+        <label>Doppelquote in Prozent (Treffer je Doppelversuch)<input id="real-dbl" type="number" min="2" max="50" value="12"></label>
+        <label>Konstanz, Nerven, Ausdauer
+          <select id="real-soft"><option value="35">unterdurchschnittlich</option><option value="50" selected>durchschnittlich</option><option value="65">überdurchschnittlich</option></select></label>
+        <p class="muted small">Die Welt, Turniere und Gegner laufen wie gewohnt; du wirfst deine Matches am echten Board und tippst die Aufnahmen ein.</p>
+        <button class="${career?.real ? 'ghost' : 'primary'}" id="real-new">Real-Life-Karriere starten</button>
       </div>
       ${saved ? `<div class="card"><b>Laufendes Match</b><p class="muted">${esc(saved.match.players[0].name)} gegen ${esc(saved.match.players[1].name)}</p><button class="primary" id="resume">Fortsetzen</button></div>` : ''}
       <form class="card" id="setup">
@@ -211,6 +310,19 @@ function menu() {
     </main>`;
   app.querySelector('#resume')?.addEventListener('click', () => resume(saved));
   app.querySelector('#career-go')?.addEventListener('click', openTraining);
+  app.querySelector('#resume-real')?.addEventListener('click', () => resumeReal(realSaved));
+  app.querySelector('#real-new')?.addEventListener('click', () => {
+    if (career && !confirm('Die laufende Karriere wird überschrieben. Fortfahren?')) return;
+    const num = (id, d) => Number(app.querySelector(id)?.value) || d;
+    const soft = num('#real-soft', 50);
+    const real = createReal({ avg: num('#real-avg', 45), dbl: num('#real-dbl', 12) / 100 });
+    const base = createCareer({ name: app.querySelector('#real-name')?.value.trim() || 'Du', seed: (Math.random() * 2 ** 31) >>> 0, archetype: 'normal', age: num('#real-age', 25) });
+    const player = applyReal({ ...base.player, ratings: { ...base.player.ratings, consistency: soft, mental: soft, stamina: soft } }, real, 0);
+    localStorage.removeItem(WORLD_KEY);
+    localStorage.removeItem(REAL_SAVE_KEY);
+    saveCareer({ ...base, player, real });
+    openTraining();
+  });
   app.querySelector('#career-new')?.addEventListener('click', () => {
     if (career && !confirm('Die laufende Karriere wird überschrieben. Fortfahren?')) return;
     const name = app.querySelector('#career-name')?.value.trim() || 'Du';
