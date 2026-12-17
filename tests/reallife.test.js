@@ -4,6 +4,7 @@ import {
   ratingFromAverage, ratingFromDoubles, humanStats, AVG_TABLE, DBL_TABLE, needsTest, finishTest, GHOST, TEST_LEGS,
 } from '../src/core/reallife.js';
 import { OPPONENTS } from '../src/core/opponents.js';
+import { hitAt } from '../src/core/board.js';
 import { createCareer } from '../src/core/player.js';
 
 const me = { id: 'me', name: 'Du', ratings: { scoring: 50, doubles: 50, consistency: 50, mental: 50, stamina: 50 } };
@@ -184,5 +185,49 @@ describe('Testphase ohne Gegner', () => {
     expect(e.dbl).toBeCloseTo(0.15, 5);
     expect(needsTest(finishTest(r))).toBe(false);
     expect(needsTest({ prior: { avg: 40, dbl: 0.1 }, sessions: [] })).toBe(false); // ältere Karriere ohne Testphase
+  });
+});
+
+describe('Dart für Dart', () => {
+  const hit = (label) => hitAt(...{ T20: [0, -103], S20: [0, -130], D20: [0, -166], S5: [-30, -120], MISS: [999, 999], BULL: [0, 0], D16: [-1.5, 0] }[label]);
+  it('drei Darts bilden eine Aufnahme, danach wirft der Gegner', () => {
+    const m = mk();
+    m.enterDart(hit('T20')); m.enterDart(hit('T20')); expect(m.current).toBe(0);
+    const ev = m.enterDart(hit('T20'));
+    expect(ev.turnEnded).toBe(true);
+    expect(ev.turn.score).toBe(180);
+    expect(m.remaining[0]).toBe(321);
+    expect(m.current).toBe(1);
+    expect(humanStats(m).c180).toBe(1);
+    expect(() => m.enterDart(hit('T20'))).toThrow();
+    m.runOpponent();
+    expect(m.current).toBe(0);
+  });
+  it('Bust beendet die Aufnahme, Doppelversuche zählen automatisch', () => {
+    const m = mk({ setsToWin: 1, legsToWinSet: 3 });
+    m.remaining[0] = 40; m.turn.start = 40; // Rest 40: Doppel 20 wäre Finish
+    const miss = m.enterDart(hit('MISS'));
+    expect(miss.turnEnded).toBe(false);
+    m.enterDart(hit('S20')); // Rest 20 → Doppelversuch
+    expect(m.remaining[0]).toBe(20);
+    const fin = m.enterDart(hit('D20')); // 40 > 20 → Bust
+    expect(fin.turn.bust).toBe(true);
+    expect(m.remaining[0]).toBe(40);
+    const s = humanStats(m);
+    expect(s.doubleAttempts).toBe(3);
+  });
+  it('Finish mit Doppel gewinnt das Leg', () => {
+    const m = mk({ setsToWin: 1, legsToWinSet: 1 });
+    m.remaining[0] = 40; m.turn.start = 40;
+    const ev = m.enterDart(hit('D20'));
+    expect(ev.legWon).toBe(true);
+    expect(m.finished).toBe(true);
+    expect(m.winner).toBe(0);
+  });
+  it('Solo: Aufnahme endet, der Mensch bleibt dran', () => {
+    const m = new RealMatch({ players: [me, GHOST], format: { setsToWin: 1, legsToWinSet: 2 }, seed: 1, solo: true });
+    for (let i = 0; i < 3; i++) m.enterDart(hit('S20'));
+    expect(m.current).toBe(0);
+    expect(m.remaining[0]).toBe(441);
   });
 });

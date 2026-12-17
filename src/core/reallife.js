@@ -152,6 +152,19 @@ export class RealMatch extends Match {
 
   _legStarter() { return this.solo ? 0 : super._legStarter(); }
 
+  _startTurn(player) { super._startTurn(this.solo ? 0 : player); }
+
+  /**
+   * Ein einzelner Dart des Menschen (Treffer aus Scheibe-Antippen oder Kamera). Die Regeln (Bust, Finish, Doppelversuche
+   * für die Statistik) laufen wie im simulierten Match; nach der dritten Aufnahme-Dart/Bust/Finish endet die Aufnahme.
+   * `hit` = Treffer wie aus `hitAt` (Fehlwurf: label 'MISS'); x/y optional (mm).
+   */
+  enterDart(hit, { x = 0, y = 0 } = {}) {
+    if (this.finished) throw new Error('Das Match ist beendet');
+    if (this.current !== 0) throw new Error('Der Gegner ist dran');
+    return this.registerDart({ aim: null, x, y, hit, manual: true });
+  }
+
   /** Gültig? Gibt null oder einen Fehlertext zurück. */
   checkVisit(score, { darts = 3 } = {}) {
     if (this.finished) return 'Das Match ist beendet';
