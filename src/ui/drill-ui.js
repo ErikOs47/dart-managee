@@ -1,6 +1,6 @@
 // Bildschirm für die Trainingsspiele (Logik in core/drills.js). Der Zustand wird nach jeder Eingabe gespeichert,
 // damit ein Neuladen die Übung nicht verliert.
-import { esc } from './dom.js';
+import { esc, info } from './dom.js';
 import { specFor, drillAdd, drillUndo, drillDone, drillPrompt, drillSummary, drillInput } from '../core/drills.js';
 
 export const DRILL_SAVE_KEY = 'darts:drill';
@@ -69,8 +69,7 @@ export class DrillView {
     const s = drillSummary(st);
     const n = st.entries.length;
     this.root.innerHTML = `<main class="drill">
-      <h2>${esc(sp.name)}</h2>
-      <p class="muted small">${esc(sp.desc)}</p>
+      <h2>${esc(sp.name)} ${info(sp.desc, sp.name)}</h2>
       <div class="big">${done ? 'Fertig' : esc(p.title)}</div>
       ${done ? '' : `<p class="small">${esc(p.hint)}</p>`}
       <div><b>${esc(s.main)}</b> · ${esc(s.sub)}</div>

@@ -6,7 +6,7 @@ import { hitAt } from '../core/board.js';
 import { boardSvg, toBoard, VIEW } from './board-svg.js';
 import { CameraController } from './camera-ui.js';
 import { keepAwake } from './wakelock.js';
-import { esc, fmt1 } from './dom.js';
+import { esc, fmt1, info } from './dom.js';
 
 export const REAL_SAVE_KEY = 'darts:realmatch';
 const UNDO_DEPTH = 24;
@@ -188,7 +188,7 @@ export class RealMatchView {
         </header>
         <div class="rgrid">
           <section class="panel">
-            <h3>${setsLine}</h3>
+            <h3>${setsLine}${this.solo ? info('Ohne Gegner: Du wirfst jedes Leg in Ruhe zu Ende, so kommen sichere Doppelversuche zusammen. Zähle jeden Dart auf ein Doppel mit (auch Fehlversuche).', 'Testphase') : ''}</h3>
             <div class="rscores" ${this.solo ? 'style="grid-template-columns:1fr"' : ''}>
               <div class="rs me ${mine ? 'active' : ''}"><span>Du${!this.solo && starter === 0 ? ' · Anwurf' : ''}</span><b>${rest}</b></div>
               ${this.solo ? '' : `<div class="rs opp ${mine ? '' : 'active'}"><span>${esc(this.oppName)}${starter === 1 ? ' · Anwurf' : ''}</span><b>${m.remaining[1]}</b></div>`}
@@ -199,7 +199,7 @@ export class RealMatchView {
               ${this.input === 'zahl' ? this.entryNumber(rest, mine) : `<p class="small">Aufnahme: <b>${esc(m.turn.darts.map((d) => d.hit.label).join(' · ') || '–')}</b> <span class="muted">(Dart ${Math.min(3, m.turn.darts.length + 1)} von 3)</span></p>
                 ${this.input === 'scheibe' ? `<div id="pick" class="pick">Tippe auf das Feld</div><div class="small-board">${boardSvg()}</div><div class="actions"><button data-act="miss" ${mine ? '' : 'disabled'}>Fehlwurf / Abpraller</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div><p class="muted small">Auf das Feld drücken und halten: das Fadenkreuz liegt über dem Finger, das Feld steht darüber. Ziehen zum Nachkorrigieren, Loslassen zählt den Dart. Bust, Finish und Doppelversuche erkennt die App selbst.</p>` : `<div id="camhost"></div><div class="actions"><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`}`}
               ${this.error ? `<p class="bad">${esc(this.error)}</p>` : ''}
-              ${this.solo ? '<p class="muted small">Ohne Gegner: Du wirfst jedes Leg in Ruhe zu Ende, so kommen sichere Doppelversuche zusammen. Zähle jeden Dart auf ein Doppel mit (auch Fehlversuche).</p>' : ''}`}
+              `}
           </section>
           <section class="panel">
             <h3>Verlauf</h3>
@@ -267,14 +267,14 @@ export class RealMatchView {
 
   entryNumber(rest, mine) {
     return `<div class="entry">
-        <label>Deine Aufnahme (Punkte)
+        <label>Deine Aufnahme (Punkte) ${info('Gib die Punkte der drei Darts ein. Wirfst du genau den Rest (mit Doppel), ist das Leg gewonnen. Überworfen, Rest 1 oder gar nichts getroffen: „Bust / 0“.', 'Eingabe')}
           <input id="score" type="number" inputmode="numeric" min="0" max="180" autocomplete="off" autofocus placeholder="z. B. 60"></label>
         <label>Darts auf Doppel (auch Fehlversuche)
           <select id="dtries"><option>0</option><option>1</option><option>2</option><option>3</option></select></label>
         <label>Darts bis Finish (nur bei Finish)
           <select id="darts"><option>3</option><option>2</option><option>1</option></select></label>
       </div>
-      <p class="muted small">Gib die Punkte der drei Darts ein. Wirfst du genau den Rest (mit Doppel), ist das Leg gewonnen. Überworfen, Rest 1 oder gar nichts getroffen: „Bust / 0“.</p>
+      
       <div class="actions">
         <button class="primary" data-act="submit" ${mine ? '' : 'disabled'}>Eintragen</button>
         <button data-act="bust" ${mine ? '' : 'disabled'}>Bust / 0</button>
@@ -298,9 +298,8 @@ export class RealMatchView {
   resultBox() {
     const m = this.m;
     const won = m.winner === 0;
-    if (this.solo) return `<div class="result up"><h3>${m.legs[0]} Legs geschafft</h3><p class="muted small">Die Testphase ist abgeschlossen: deine Startwerte stehen im Logbuch.</p><div class="actions"><button class="primary" data-act="done">Weiter</button></div></div>`;
+    if (this.solo) return `<div class="result up"><h3>${m.legs[0]} Legs geschafft ${info('Die Testphase ist abgeschlossen: deine Startwerte stehen im Logbuch.', 'Testphase')}</h3><div class="actions"><button class="primary" data-act="done">Weiter</button></div></div>`;
     return `<div class="result ${won ? 'up' : 'bad'}"><h3>${won ? 'Du gewinnst' : `${esc(this.oppName)} gewinnt`}${m.format.setsToWin > 1 ? ` ${m.sets[0]}:${m.sets[1]} Sätze` : ` ${m.legs[0]}:${m.legs[1]} Legs`}</h3>
-      <p class="muted small">${this.solo ? 'Die Testphase ist abgeschlossen: deine Startwerte stehen im Logbuch.' : 'Deine Würfe sind in dein Logbuch eingegangen und verändern deine Werte.'}</p>
       <div class="actions"><button class="primary" data-act="done">Weiter</button></div></div>`;
   }
 }

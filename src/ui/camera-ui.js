@@ -2,7 +2,7 @@
 // Die Bildlogik liegt in core/vision.js; hier stehen nur Kamerazugriff, Zeichnen und Eingaben.
 import { R, SEGMENTS, hitAt } from '../core/board.js';
 import { CALIB, RECT_SIZE, RECT_MM, calibrate, rectify, Tracker, applyH, boardToRect, pointFromRect } from '../core/vision.js';
-import { esc } from './dom.js';
+import { esc, info } from './dom.js';
 
 const CAL_KEY = 'darts:cam';
 const STATS_KEY = 'darts:camstats';
@@ -186,7 +186,7 @@ export class CameraController {
     const s = this.stats;
     const stat = s.n ? `Vorschläge: ${s.ok} von ${s.n} ohne Korrektur (${Math.round((s.ok / s.n) * 100)} %)${s.fixed ? `, mittlere Abweichung korrigierter ${(s.err / s.fixed).toFixed(1).replace('.', ',')} mm` : ''}` : 'Noch keine Vorschläge bewertet.';
     if (this.mode === 'off') {
-      el.innerHTML = `<div class="cam"><p class="muted small">Handy auf dem Stativ mittig und möglichst frontal vor das Board stellen, Scheibe gut und schattenfrei ausleuchten, Handy danach nicht mehr bewegen. Das Kamerabild verlässt dein Gerät nicht.</p>
+      el.innerHTML = `<div class="cam"><p class="small">Kamera ${info('Handy auf dem Stativ mittig und möglichst frontal vor das Board stellen, Scheibe gut und schattenfrei ausleuchten, Handy danach nicht mehr bewegen. Das Kamerabild verlässt dein Gerät nicht.', 'Kamera')}</p>
         ${this.error ? `<p class="bad small">${esc(this.error)}</p>` : ''}<div class="actions"><button class="primary" data-cam="start">Kamera starten</button></div><p class="muted small">${stat}</p></div>`;
       return;
     }
@@ -215,10 +215,10 @@ export class CameraController {
     const q = this.queue[0];
     const review = this.mode === 'review';
     el.innerHTML = `<div class="cam">
-      ${review ? '<p><b>Passt das Raster?</b> Die Kreise und Linien sollten genau auf den Drähten der Scheibe liegen. Wenn nicht, kalibriere neu.</p>' : `<p class="small">${esc(this.status || 'Bereit.')}</p>`}
+      ${review ? `<p><b>Passt das Raster?</b> ${info('Die Kreise und Linien sollten genau auf den Drähten der Scheibe liegen. Wenn nicht, kalibriere neu.', 'Raster')}</p>` : `<p class="small">${esc(this.status || 'Bereit.')}</p>`}
       <canvas id="cam-live" class="camcanvas" width="${RECT_SIZE}" height="${RECT_SIZE}"></canvas>
       ${review ? `<div class="actions"><button class="primary" data-cam="cal-ok">Passt, speichern</button><button data-cam="recal">Neu kalibrieren</button></div>` : q ? `
-        <p>Erkannt: <b>${esc(q.hit.label)}</b> <span class="muted small">(${q.hit.score} Punkte). Stimmt es nicht? Tippe auf den richtigen Punkt im Bild.</span></p>
+        <p>Erkannt: <b>${esc(q.hit.label)}</b> <span class="muted small">(${q.hit.score} Punkte)</span> ${info('Stimmt es nicht? Tippe auf den richtigen Punkt im Bild.', 'Erkannt')}</p>
         <div class="actions"><button class="primary" data-cam="ok">OK</button><button data-cam="miss">Fehlwurf</button><button data-cam="skip">Verwerfen</button></div>` : `
         <div class="actions"><button data-cam="miss">Fehlwurf / Abpraller</button><button data-cam="reset">Brett ist leer (Referenz neu)</button><button data-cam="recal">Neu kalibrieren</button><button data-cam="stop">Kamera aus</button></div>
         <label class="small"><input type="checkbox" data-cam="auto" ${this.auto ? 'checked' : ''}> Vorschläge automatisch übernehmen (Rückgängig bleibt möglich)</label>`}

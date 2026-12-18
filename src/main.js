@@ -7,7 +7,8 @@ import './styles.css';
 import './theme.css';
 import { FORMATS } from './core/match.js';
 import { OPPONENTS } from './core/opponents.js';
-import { esc } from './ui/dom.js';
+import { esc, info, installInfo } from './ui/dom.js';
+installInfo();
 import { TrainingView, CAREER_KEY } from './ui/career-ui.js';
 import { rankTable } from './core/ranking.js';
 import { finOf, settleWeek, canAfford, refreshExhibitions, settleExhibition } from './core/economy.js';
@@ -263,9 +264,9 @@ function slotsCard(slots) {
     return `<div class="slotrow ${s.active ? 'active' : ''}"><div><b>${esc(s.name)}</b>${s.active ? ' <span class="tag">aktiv</span>' : ''}<br><span class="muted small">${esc(info)}</span></div>
       <div class="actions">${s.active ? '' : `<button data-slot="open" data-id="${s.id}">Laden</button>`}<button data-slot="rename" data-id="${s.id}">Umbenennen</button><button data-slot="export" data-id="${s.id}">Export</button><button class="ghost" data-slot="delete" data-id="${s.id}">Löschen</button></div></div>`;
   }).join('');
-  return `<div class="card"><b>Spielstände</b>${rows || '<p class="muted small">Noch keiner. Starte unten eine Karriere.</p>'}
+  return `<div class="card"><b>Spielstände ${info('Alles liegt nur im Speicher dieses Browsers. Wenn du Browserdaten löschst oder das Gerät wechselst, ist es weg: exportiere deshalb ab und zu.', 'Spielstände')}</b>${rows || '<p class="muted small">Noch keiner. Starte unten eine Karriere.</p>'}
     <label class="small">Spielstand importieren (Datei aus „Export“)<input id="import-file" type="file" accept=".json,application/json"></label>
-    <p class="muted small">Alles liegt nur im Speicher dieses Browsers. Wenn du Browserdaten löschst oder das Gerät wechselst, ist es weg: exportiere deshalb ab und zu.</p></div>`;
+    </div>`;
 }
 
 function download(name, text) {
@@ -327,15 +328,15 @@ function menu() {
         <circle cx="100" cy="100" r="86" fill="none" stroke="#ff2d6f" stroke-width="5" stroke-dasharray="27 27" opacity=".9"/><circle cx="100" cy="100" r="54" fill="none" stroke="#2dff8a" stroke-width="5" stroke-dasharray="17 17" opacity=".9"/></g>
         <circle cx="100" cy="100" r="13" fill="#12d6a0"/><circle cx="100" cy="100" r="6" fill="#ff2d6f"/></svg>
       <h1>Darts Manager</h1>
-      <p class="sub">Deine Real-Life-Karriere: du wirfst echte Darts, die App führt Welt, Turniere und Gegner</p>
+      <p class="sub">Echte Darts. Echte Karriere.</p>
       ${career ? `<div class="card"><b>${esc(career.player.name)}</b><p class="muted">${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button></div>` : ''}
       ${drillSaved ? '<div class="card"><b>Laufendes Trainingsspiel</b><p class="muted">' + (CATALOG.find((x) => x.key === drillSaved.key)?.label ?? 'Übung') + '</p><button class="primary" id="resume-drill">Fortsetzen</button></div>' : ''}
       ${realSaved ? `<div class="card"><b>Laufendes Match</b><p class="muted">gegen ${esc(realSaved.match.players[1].name)}</p><button class="primary" id="resume-real">Fortsetzen</button></div>` : ''}
       ${slotsCard(slots)}
-      <div class="card"><b>Neue Karriere</b>
+      <div class="card"><b>Neue Karriere ${info('Zum Start wirfst du 10 Legs ohne Gegner am echten Board; daraus ermittelt die App deinen Average und deine Doppelquote. Danach laufen Welt, Turniere und Gegner, du tippst deine Aufnahmen ein.', 'Neue Karriere')}</b>
         <label>Name<input id="real-name" value="Du" maxlength="24"></label>
         <label>Alter<input id="real-age" type="number" min="14" max="70" value="25"></label>
-        <p class="muted small">Zum Start wirfst du 10 Legs ohne Gegner am echten Board; daraus ermittelt die App deinen Average und deine Doppelquote. Danach laufen Welt, Turniere und Gegner, du tippst deine Aufnahmen ein.</p>
+        
         <button class="${career ? 'ghost' : 'primary'}" id="real-new">Karriere starten</button>
       </div>
     </main>`;
