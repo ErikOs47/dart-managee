@@ -1,8 +1,4 @@
-import '@fontsource-variable/inter';
-import '@fontsource/barlow-condensed/700.css';
-import '@fontsource/barlow-condensed/700-italic.css';
-import '@fontsource/barlow-condensed/800.css';
-import '@fontsource/barlow-condensed/800-italic.css';
+import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
 import './theme.css';
 import { FORMATS } from './core/match.js';
@@ -322,12 +318,8 @@ function menu() {
   try { slots = listSlots(localStorage); } catch { /* Speicher gesperrt */ }
   app.innerHTML = `
     <main class="menu">
-      <svg class="logo" viewBox="0 0 200 200" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2dff8a"/><stop offset="1" stop-color="#ff2d6f"/></linearGradient></defs>
-        <g class="spin"><circle cx="100" cy="100" r="92" fill="#0b0a16" stroke="url(#lg)" stroke-width="5"/>
-        ${[...Array(20)].map((_, i) => `<path d="M100 100 L${(100 + 86 * Math.sin((i * 18 - 9) * Math.PI / 180)).toFixed(1)} ${(100 - 86 * Math.cos((i * 18 - 9) * Math.PI / 180)).toFixed(1)} A86 86 0 0 1 ${(100 + 86 * Math.sin((i * 18 + 9) * Math.PI / 180)).toFixed(1)} ${(100 - 86 * Math.cos((i * 18 + 9) * Math.PI / 180)).toFixed(1)} Z" fill="${i % 2 ? '#1a1830' : '#f1ead2'}" opacity="${i % 2 ? 1 : .92}"/>`).join('')}
-        <circle cx="100" cy="100" r="86" fill="none" stroke="#ff2d6f" stroke-width="5" stroke-dasharray="27 27" opacity=".9"/><circle cx="100" cy="100" r="54" fill="none" stroke="#2dff8a" stroke-width="5" stroke-dasharray="17 17" opacity=".9"/></g>
-        <circle cx="100" cy="100" r="13" fill="#12d6a0"/><circle cx="100" cy="100" r="6" fill="#ff2d6f"/></svg>
-      <h1>Darts Manager</h1>
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="32" cy="32" r="18" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="32" cy="32" r="7" fill="var(--red)"/></svg>
+      <h1>Darts<span>Manager</span></h1>
       <p class="sub">Echte Darts. Echte Karriere.</p>
       ${career ? `<div class="card"><b>${esc(career.player.name)}</b><p class="muted">${Math.floor(career.player.age)} Jahre · Woche ${career.week}</p><button class="primary" id="career-go">Weiter</button></div>` : ''}
       ${drillSaved ? '<div class="card"><b>Laufendes Trainingsspiel</b><p class="muted">' + (CATALOG.find((x) => x.key === drillSaved.key)?.label ?? 'Übung') + '</p><button class="primary" id="resume-drill">Fortsetzen</button></div>' : ''}
