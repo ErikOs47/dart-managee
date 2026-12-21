@@ -428,3 +428,24 @@ button.big { min-height: 56px; font-size: 18px; flex: 1; }
 button.big { min-height: 52px; }
 .real .rs { padding: 8px 14px 6px; }
 .real .rs b { font-size: 46px; line-height: 1; }
+/* Gesamt- und Einzel-Eingabe */
+.modes { grid-template-columns: repeat(4, 1fr); }
+.modes button { padding-inline: 4px; font-size: 14px; }
+.tdisp { display: grid; justify-items: center; padding: 8px 0 4px; margin: 10px 0 6px; background: var(--surface); border: 1.5px solid var(--act); border-radius: var(--r); box-shadow: 0 0 14px rgba(45, 255, 138, .25); }
+.tdisp small { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.tdisp b { font-size: 46px; line-height: 1.05; font-weight: 800; font-stretch: 70%; font-variant-numeric: tabular-nums; }
+.tdisp.bad { border-color: var(--red); box-shadow: none; }
+.tdisp.bad b, .dsum .bad { color: var(--red); }
+.dslot.off { opacity: .35; }
+.mults { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.mults button { min-height: 44px; font-weight: 700; }
+.mults button.m2.primary { background: var(--red); border-color: var(--red); color: #fff; box-shadow: 0 0 14px rgba(255, 61, 119, .45); }
+.mults button.m3.primary { background: var(--blue); border-color: var(--blue); color: var(--paper); box-shadow: 0 0 14px rgba(56, 217, 255, .45); }
+.segpad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.segpad button { min-height: 46px; font-size: 19px; font-weight: 700; padding: 0; font-variant-numeric: tabular-nums; }
+.segpad { grid-template-columns: repeat(5, 1fr); }
+.segpad [data-s="back"] { grid-column: span 2; }
+.actions.modes { display: grid; grid-template-columns: repeat(4, 1fr); }
+.actions.modes button { width: 100%; min-width: 0; }
+/* Scheibe zum Antippen: volle Breite */
+.real .small-board { width: calc(100% + 24px); max-width: 560px; margin: 0 -12px; justify-self: center; }

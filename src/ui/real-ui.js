@@ -2,17 +2,14 @@
 // Alle Regeln liegen in core/reallife.js (RealMatch); die Ansicht sammelt nur Eingaben.
 import { RealMatch } from '../core/reallife.js';
 import { checkoutRoute } from '../core/checkout.js';
-import { hitAt } from '../core/board.js';
-import { boardSvg, toBoard, VIEW } from './board-svg.js';
+import { hitAt, makeHit } from '../core/board.js';
+import { boardSvg, toBoard, toDisplay, fromDisplay } from './board-svg.js';
 import { CameraController } from './camera-ui.js';
 import { keepAwake } from './wakelock.js';
 import { esc, fmt1, info } from './dom.js';
 
 export const REAL_SAVE_KEY = 'darts:realmatch';
 const UNDO_DEPTH = 24;
-// Mit einem Dart erzielbare Punkte (0 = Fehlwurf)
-const DART_OK = new Set([0, 25, 50]);
-for (let n = 1; n <= 20; n++) for (const f of [1, 2, 3]) DART_OK.add(n * f);
 const INPUT_KEY = 'darts:realinput';
 
 const routeText = (rest) => (rest <= 170 ? checkoutRoute(rest, 3)?.map((s) => s.label).join(' · ') ?? '' : '');
@@ -92,6 +89,7 @@ export class RealMatchView {
 
   setInput(mode) {
     this.input = mode;
+    this.resetEntry();
     try { localStorage.setItem(INPUT_KEY, mode); } catch { /* gesperrt */ }
     if (mode !== 'kamera') this.cam.detach();
     this.render();
@@ -113,60 +111,85 @@ export class RealMatchView {
     this.render();
   }
 
-  // ---- Zahleneingabe per Tastenfeld (keine Bildschirmtastatur) ----------------
+  // ---- Eingabe ohne Bildschirmtastatur: Gesamt (Tastenfeld) und Einzeln (Felder) ----
 
-  resetEntry() { this.slots = ['', '', '']; this.slot = 0; this.dtries = 0; }
+  resetEntry() { this.tot = ''; this.fdarts = 3; this.dtries = 0; this.picks = []; this.mult = 1; }
 
-  /** Rest nach jedem Dart, Status und die an die Logik zu übergebende Aufnahme. */
-  calcEntry() {
+  /** Gesamt: Zustand der eingetippten Aufnahme. */
+  calcTotal() {
     const rest = this.m.remaining[0];
-    let r = rest; let status = 'open'; let finishDart = 0; let sum = 0; let invalid = '';
-    const after = [];
-    this.slots.forEach((t, i) => {
-      if (t === '') { after.push(null); return; }
-      const v = Number(t);
-      if (!DART_OK.has(v)) { invalid = invalid || `${v} ist mit einem Dart nicht möglich`; after.push(null); return; }
-      if (status !== 'open') { after.push(null); return; }
-      r -= v; sum += v;
-      if (r < 0 || r === 1) status = 'bust';
-      else if (r === 0) { status = 'finish'; finishDart = i + 1; }
-      after.push(status === 'bust' ? null : r);
-    });
-    return { rest, after, status, finishDart, sum, left: status === 'bust' ? rest : r, invalid };
+    const n = this.tot === '' ? null : Number(this.tot);
+    if (n === null) return { rest, n, status: 'open', left: rest, err: '' };
+    const bust = n > rest || rest - n === 1;
+    const finish = !bust && n === rest;
+    const err = this.m.checkVisit(n, { darts: finish ? this.fdarts : 3 }) || '';
+    return { rest, n, status: bust ? 'bust' : finish ? 'finish' : 'open', left: bust ? rest : rest - n, err };
   }
 
-  pad(k) {
-    const cur = this.slots[this.slot];
-    if (k === 'back') {
-      if (cur !== '') this.slots[this.slot] = cur.slice(0, -1);
-      else if (this.slot > 0) { this.slot -= 1; this.slots[this.slot] = ''; }
-    } else if (k === 'next') {
-      if (this.slot < 2) this.slot += 1;
-    } else {
-      let buf = cur + k;
-      if (buf.length > 2 || Number(buf) > 60 || (cur === '0')) buf = k;
-      this.slots[this.slot] = buf;
-      // Ziffern, die keine zweite Stelle mehr zulassen (0, 7–9, zweistellig), springen automatisch weiter
-      if ((buf.length === 2 || Number(buf) === 0 || Number(buf) >= 7) && this.slot < 2) this.slot += 1;
+  padTotal(k) {
+    if (k === 'back') this.tot = this.tot.slice(0, -1);
+    else {
+      let buf = this.tot === '0' ? k : this.tot + k;
+      if (buf.length > 3 || Number(buf) > 180) buf = k;
+      this.tot = buf;
     }
     this.error = '';
     this.render();
   }
 
-  submitEntry() {
-    if (!this.m || this.m.finished || this.m.current !== 0) return;
-    const c = this.calcEntry();
-    if (c.invalid) { this.error = c.invalid; this.render(); return; }
-    const bust = c.status === 'bust';
-    const finish = c.status === 'finish';
-    const score = bust ? 0 : c.sum;
-    const darts = finish ? c.finishDart : 3;
-    const err = this.m.checkVisit(score, { darts });
-    if (err) { this.error = err; this.render(); return; }
+  submitTotal() {
+    const m = this.m;
+    if (!m || m.finished || m.current !== 0 || this.tot === '') return;
+    const c = this.calcTotal();
+    if (c.err) { this.error = c.err; this.render(); return; }
+    const score = c.n;
+    const darts = c.status === 'finish' ? this.fdarts : 3;
     this.snapshot();
-    const shown = this.slots.filter((t) => t !== '').join(' · ') || '0';
-    const ev = this.m.enterVisit(score, { darts, doubleTries: this.dtries });
-    this.feed.push(`<b class="me">Du</b>: ${esc(shown)} = ${bust ? `${c.sum} → Bust` : finish ? `Finish ${score} mit ${darts} ${darts === 1 ? 'Dart' : 'Darts'}` : score}${ev.legWon ? ' · <b>Leg für dich</b>' : ''}`);
+    const ev = m.enterVisit(score, { darts, doubleTries: this.dtries });
+    this.feed.push(`<b class="me">Du</b>: ${c.status === 'bust' ? `${score} → Bust` : c.status === 'finish' ? `Finish ${score} mit ${darts} ${darts === 1 ? 'Dart' : 'Darts'}` : score}${ev.legWon ? ' · <b>Leg für dich</b>' : ''}`);
+    this.done();
+  }
+
+  /** Einzeln: Rest nach jedem gewählten Dart; Bust/Finish nach Double-Out-Regel. */
+  calcPicks() {
+    const m = this.m;
+    const rest = m.remaining[0];
+    const room = 3 - m.turn.darts.length;
+    let r = rest; let status = 'open';
+    const after = this.picks.map((h) => {
+      r -= h.score;
+      if (r < 0 || r === 1 || (r === 0 && !h.isDouble)) { status = 'bust'; return null; }
+      if (r === 0) { status = 'finish'; return 0; }
+      return r;
+    });
+    return { rest, room, after, status, sum: this.picks.reduce((a, h) => a + h.score, 0), left: status === 'bust' ? rest : r, full: status !== 'open' || this.picks.length >= room };
+  }
+
+  pick(seg) {
+    if (seg === 'back') { this.picks.pop(); this.render(); return; }
+    if (this.calcPicks().full) return;
+    this.picks.push(makeHit(seg === 'bull' || seg === 'outer' || seg === 'miss' ? seg : Number(seg), this.mult));
+    this.mult = 1; // nach jedem Dart zurück auf Single
+    this.error = '';
+    this.render();
+  }
+
+  submitPicks() {
+    const m = this.m;
+    if (!m || m.finished || m.current !== 0) return;
+    this.snapshot();
+    const queue = [...this.picks];
+    let ev = null;
+    while (!m.finished && m.current === 0) {
+      ev = m.enterDart(queue.shift() ?? makeHit('miss'));
+      if (ev.turnEnded) break;
+    }
+    const t = ev.turn;
+    this.feed.push(`<b class="me">Du</b>: ${esc(t.darts.map((d) => d.hit.label).join(' · '))} = ${t.score}${t.bust ? ' (Bust)' : ''}${ev.legWon ? ' · <b>Leg für dich</b>' : ''}`);
+    this.done();
+  }
+
+  done() {
     this.error = '';
     this.resetEntry();
     this.afterHuman();
@@ -174,22 +197,47 @@ export class RealMatchView {
     this.render();
   }
 
-  entryPad(rest, mine) {
-    const c = this.calcEntry();
-    const slots = this.slots.map((t, i) => {
-      const bad = t !== '' && !DART_OK.has(Number(t));
-      const cls = ['dslot', i === this.slot ? 'on' : '', bad ? 'bad' : ''].join(' ');
+  dtriesRow(rest) {
+    return rest <= 170 ? `<div class="dtries"><span>Darts auf Doppel ${info('Zähle jeden Dart, der auf ein Doppel ging, auch Fehlversuche. Das fließt in deine Doppelquote ein.', 'Doppelversuche')}</span>${[0, 1, 2, 3].map((n) => `<button class="${this.dtries === n ? 'primary' : 'ghost'}" data-act="dtries" data-n="${n}">${n}</button>`).join('')}</div>` : '';
+  }
+
+  confirmRow(ok) {
+    return `<div class="actions"><button class="primary big" data-act="confirm" ${ok ? '' : 'disabled'}>Weiter ✓</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`;
+  }
+
+  entryTotal(rest, mine) {
+    if (this.m.turn.darts.length) return `<p class="muted small">Diese Aufnahme hat schon einzelne Darts. Bitte mit „Einzeln“ oder „Scheibe“ zu Ende eingeben.</p>`;
+    const c = this.calcTotal();
+    const res = c.status === 'bust' ? '<b class="bad">Bust</b>' : c.status === 'finish' ? '<b class="up">Finish!</b>' : `<b>${c.left}</b>`;
+    const fin = c.status === 'finish' ? `<div class="dtries"><span>Darts bis Finish</span>${[1, 2, 3].map((n) => `<button class="${this.fdarts === n ? 'primary' : 'ghost'}" data-act="fdarts" data-n="${n}">${n}</button>`).join('')}</div>` : '';
+    const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3'].map((k) => `<button data-act="padt" data-k="${k}">${k}</button>`).join('');
+    return `<div class="tdisp ${c.err ? 'bad' : ''}"><small>Aufnahme</small><b>${this.tot === '' ? '–' : this.tot}</b></div>
+      <div class="dsum"><span>${c.err ? `<span class="bad">${esc(c.err)}</span>` : ''}</span><span>Rest <i>${rest}</i> → ${res}</span></div>
+      ${fin}${this.dtriesRow(rest)}
+      <div class="keypad">${keys}<button class="ghost" data-act="padt" data-k="back" aria-label="Löschen">⌫</button><button data-act="padt" data-k="0">0</button><span></span></div>
+      ${this.confirmRow(mine && this.tot !== '' && !c.err)}`;
+  }
+
+  entryFields(rest, mine) {
+    const c = this.calcPicks();
+    const slots = [0, 1, 2].map((i) => {
+      if (i >= c.room) return `<div class="dslot off"><small>Dart ${i + 1}</small><b>✓</b><em></em></div>`;
+      const h = this.picks[i];
+      const on = i === this.picks.length && !c.full;
       const rs = c.after[i];
-      return `<button class="${cls}" data-act="slot" data-i="${i}"><small>Dart ${i + 1}</small><b>${t === '' ? '–' : t}</b><em>${rs === null || rs === undefined ? '' : rs === 0 ? 'Finish' : rs}</em></button>`;
+      const lab = h ? (h.label === 'MISS' ? 'Miss' : h.label) : '–';
+      return `<div class="dslot ${on ? 'on' : ''} ${h && rs === null ? 'bad' : ''}"><small>Dart ${i + 1}</small><b>${lab}</b><em>${h ? (rs === null ? 'Bust' : rs === 0 ? 'Finish' : rs) : ''}</em></div>`;
     }).join('');
-    const sumTxt = c.status === 'bust' ? '<b class="bad">Bust</b>' : c.status === 'finish' ? '<b class="up">Finish!</b>' : `<b>${c.left}</b>`;
-    const dt = rest <= 170 ? `<div class="dtries"><span>Darts auf Doppel ${info('Zähle jeden Dart, der auf ein Doppel ging, auch Fehlversuche. Das fließt in deine Doppelquote ein.', 'Doppelversuche')}</span>${[0, 1, 2, 3].map((n) => `<button class="${this.dtries === n ? 'primary' : 'ghost'}" data-act="dtries" data-n="${n}">${n}</button>`).join('')}</div>` : '';
-    const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3'].map((k) => `<button data-act="pad" data-k="${k}">${k}</button>`).join('');
+    const res = c.status === 'bust' ? '<b class="bad">Bust</b>' : c.status === 'finish' ? '<b class="up">Finish!</b>' : `<b>${c.left}</b>`;
+    const mults = [[1, 'Single'], [2, 'Double'], [3, 'Triple']].map(([v, l]) => `<button class="${this.mult === v ? 'primary' : 'ghost'} m${v}" data-act="mult" data-n="${v}">${l}</button>`).join('');
+    const dis = c.full ? 'disabled' : '';
+    const nums = Array.from({ length: 20 }, (_, i) => `<button data-act="seg" data-s="${i + 1}" ${dis}>${i + 1}</button>`).join('');
     return `<div class="dslots">${slots}</div>
-      <div class="dsum"><span>Aufnahme <b>${c.sum}</b></span><span>Rest <i>${rest}</i> → ${sumTxt}</span></div>
-      ${dt}
-      <div class="keypad">${keys}<button class="ghost" data-act="pad" data-k="back" aria-label="Löschen">⌫</button><button data-act="pad" data-k="0">0</button><button class="ghost" data-act="pad" data-k="next" aria-label="Nächster Dart">→</button></div>
-      <div class="actions"><button class="primary big" data-act="confirm" ${mine && !c.invalid ? '' : 'disabled'}>Weiter ✓</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`;
+      <div class="dsum"><span>Aufnahme <b>${c.sum}</b></span><span>Rest <i>${rest}</i> → ${res}</span></div>
+      <div class="mults">${mults}</div>
+      <div class="segpad">${nums}
+        <button data-act="seg" data-s="outer" ${dis}>25</button><button data-act="seg" data-s="bull" ${dis}>Bull</button><button class="ghost" data-act="seg" data-s="miss" ${dis}>Miss</button><button class="ghost" data-act="seg" data-s="back" aria-label="Letzten Dart löschen" ${this.picks.length ? '' : 'disabled'}>⌫</button></div>
+      ${this.confirmRow(mine)}`;
   }
 
   save() {
@@ -209,10 +257,12 @@ export class RealMatchView {
         else if (a === 'undo') this.undo();
     else if (a.startsWith('mode-')) this.setInput(a.slice(5));
     else if (a === 'miss') this.dart(hitAt(1e9, 1e9), 0, 0);
-    else if (a === 'pad') this.pad(b.dataset.k);
-    else if (a === 'slot') { this.slot = Number(b.dataset.i); this.render(); }
+    else if (a === 'padt') this.padTotal(b.dataset.k);
+    else if (a === 'seg') this.pick(b.dataset.s);
+    else if (a === 'mult') { this.mult = Number(b.dataset.n); this.render(); }
+    else if (a === 'fdarts') { this.fdarts = Number(b.dataset.n); this.render(); }
     else if (a === 'dtries') { this.dtries = Number(b.dataset.n); this.render(); }
-    else if (a === 'confirm') this.submitEntry();
+    else if (a === 'confirm') { if (this.input === 'einzeln') this.submitPicks(); else this.submitTotal(); }
     else if (a === 'exit') {
       if (!this.m || this.m.finished || confirm('Das Match bleibt gespeichert und lässt sich später fortsetzen. Zurück?')) this.onExit();
     } else if (a === 'done') this.onExit();
@@ -247,9 +297,9 @@ export class RealMatchView {
               ${this.solo ? '' : `<div class="rs opp ${mine ? '' : 'active'}"><span>${esc(this.oppName)}${starter === 1 ? ' · Anwurf' : ''}</span><b>${m.remaining[1]}</b></div>`}
             </div>
             ${m.finished ? this.resultBox() : `
-              <div class="actions modes">${[['zahl', 'Zahl eintippen'], ['scheibe', 'Scheibe antippen'], ['kamera', 'Kamera']].map(([k, l]) => `<button class="${this.input === k ? 'primary' : ''}" data-act="mode-${k}">${l}</button>`).join('')}</div>
+              <div class="actions modes">${[['zahl', 'Gesamt'], ['einzeln', 'Einzeln'], ['scheibe', 'Scheibe'], ['kamera', 'Kamera']].map(([k, l]) => `<button class="${this.input === k ? 'primary' : ''}" data-act="mode-${k}">${l}</button>`).join('')}</div>
               ${route ? `<p class="route">Dein Finish: ${esc(route)}</p>` : ''}
-              ${this.input === 'zahl' ? this.entryPad(rest, mine) : `<p class="small">Aufnahme: <b>${esc(m.turn.darts.map((d) => d.hit.label).join(' · ') || '–')}</b> <span class="muted">(Dart ${Math.min(3, m.turn.darts.length + 1)} von 3)</span></p>
+              ${this.input === 'zahl' ? this.entryTotal(rest, mine) : this.input === 'einzeln' ? this.entryFields(rest, mine) : `<p class="small">Aufnahme: <b>${esc(m.turn.darts.map((d) => d.hit.label).join(' · ') || '–')}</b> <span class="muted">(Dart ${Math.min(3, m.turn.darts.length + 1)} von 3)</span></p>
                 ${this.input === 'scheibe' ? `<div id="pick" class="pick">Tippe auf das Feld</div><div class="small-board">${boardSvg()}</div><div class="actions"><button data-act="miss" ${mine ? '' : 'disabled'}>Fehlwurf / Abpraller</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div><p class="muted small">Der Dart steckt genau dort, wo du tippst. Zum Nachkorrigieren Finger auf der Scheibe lassen und ziehen, beim Loslassen zählt der Dart. Bust, Finish und Doppelversuche erkennt die App selbst.</p>` : `<div id="camhost"></div><div class="actions"><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`}`}
               ${this.error ? `<p class="bad">${esc(this.error)}</p>` : ''}
               `}
@@ -282,16 +332,18 @@ export class RealMatchView {
     for (const d of this.m.turn.darts) {
       if (!d.x && !d.y && d.hit.label === 'MISS') continue;
       const c = document.createElementNS(ns, 'circle');
-      c.setAttribute('cx', d.x); c.setAttribute('cy', d.y); c.setAttribute('r', 3.5); c.setAttribute('fill', '#4cc9f0'); c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 1);
+      const q0 = toDisplay(d);
+      c.setAttribute('cx', q0.x); c.setAttribute('cy', q0.y); c.setAttribute('r', 3.5); c.setAttribute('fill', '#4cc9f0'); c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 1);
       layer.appendChild(c);
     }
     // Der Dart liegt exakt am Berührpunkt (kein Versatz); gewertet wird beim Loslassen, bis dahin kann man ziehen.
     const label = this.root.querySelector('#pick');
     const aimLayer = svg.querySelector('#layer-aim');
-    const point = (e) => toBoard(svg, e);
+    const point = (e) => fromDisplay(toBoard(svg, e)); // echte mm für Wertung und Statistik
     const show = (p) => {
       const h = hitAt(p.x, p.y);
-      aimLayer.innerHTML = `<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="none" stroke="#f9c74f" stroke-width="1.6"/><path d="M${p.x - 9} ${p.y}H${p.x + 9}M${p.x} ${p.y - 9}V${p.y + 9}" stroke="#f9c74f" stroke-width="1.2"/>`;
+      const q = toDisplay(p);
+      aimLayer.innerHTML = `<circle cx="${q.x}" cy="${q.y}" r="3.2" fill="none" stroke="#f9c74f" stroke-width="1.6"/><path d="M${q.x - 9} ${q.y}H${q.x + 9}M${q.x} ${q.y - 9}V${q.y + 9}" stroke="#f9c74f" stroke-width="1.2"/>`;
       if (label) label.textContent = h.label === 'MISS' ? 'Fehlwurf' : `${h.label} · ${h.score}`;
     };
     let active = null;
