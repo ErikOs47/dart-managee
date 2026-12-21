@@ -45,3 +45,15 @@ export function hitAt(x, y) {
   if (r > R.tripleIn) return make('triple', null, n, 3, 3 * n, false, `T${n}`);
   return make('single', 'inner', n, 1, n, false, `S${n}`);
 }
+
+/** Treffer ohne Koordinaten (Feld-Eingabe): segment 1–20 mit multiplier 1–3, 'bull' (50), 'outer' (25) oder 'miss'. */
+export function makeHit(segment, multiplier = 1) {
+  if (segment === 'miss') return MISS;
+  if (segment === 'bull') return make('bull', null, null, 2, 50, true, 'BULL');
+  if (segment === 'outer') return make('outer-bull', null, null, 1, 25, false, '25');
+  const n = Number(segment);
+  if (!(n >= 1 && n <= 20)) throw new Error('Segment 1–20');
+  if (multiplier === 3) return make('triple', null, n, 3, 3 * n, false, `T${n}`);
+  if (multiplier === 2) return make('double', null, n, 2, 2 * n, true, `D${n}`);
+  return make('single', 'outer', n, 1, n, false, `S${n}`);
+}
