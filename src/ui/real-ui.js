@@ -11,7 +11,6 @@ import { esc, fmt1, info } from './dom.js';
 export const REAL_SAVE_KEY = 'darts:realmatch';
 const UNDO_DEPTH = 24;
 const INPUT_KEY = 'darts:realinput';
-const LIFT = 64; // Pixel, um die der Zielpunkt bei Touch über dem Finger liegt
 
 const routeText = (rest) => (rest <= 170 ? checkoutRoute(rest, 3)?.map((s) => s.label).join(' · ') ?? '' : '');
 const pct = (v) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)} %`);
@@ -197,7 +196,7 @@ export class RealMatchView {
               <div class="actions modes">${[['zahl', 'Zahl eintippen'], ['scheibe', 'Scheibe antippen'], ['kamera', 'Kamera']].map(([k, l]) => `<button class="${this.input === k ? 'primary' : ''}" data-act="mode-${k}">${l}</button>`).join('')}</div>
               ${route ? `<p class="route">Dein Finish: ${esc(route)}</p>` : ''}
               ${this.input === 'zahl' ? this.entryNumber(rest, mine) : `<p class="small">Aufnahme: <b>${esc(m.turn.darts.map((d) => d.hit.label).join(' · ') || '–')}</b> <span class="muted">(Dart ${Math.min(3, m.turn.darts.length + 1)} von 3)</span></p>
-                ${this.input === 'scheibe' ? `<div id="pick" class="pick">Tippe auf das Feld</div><div class="small-board">${boardSvg()}</div><div class="actions"><button data-act="miss" ${mine ? '' : 'disabled'}>Fehlwurf / Abpraller</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div><p class="muted small">Auf das Feld drücken und halten: das Fadenkreuz liegt über dem Finger, das Feld steht darüber. Ziehen zum Nachkorrigieren, Loslassen zählt den Dart. Bust, Finish und Doppelversuche erkennt die App selbst.</p>` : `<div id="camhost"></div><div class="actions"><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`}`}
+                ${this.input === 'scheibe' ? `<div id="pick" class="pick">Tippe auf das Feld</div><div class="small-board">${boardSvg()}</div><div class="actions"><button data-act="miss" ${mine ? '' : 'disabled'}>Fehlwurf / Abpraller</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div><p class="muted small">Der Dart steckt genau dort, wo du tippst. Zum Nachkorrigieren Finger auf der Scheibe lassen und ziehen, beim Loslassen zählt der Dart. Bust, Finish und Doppelversuche erkennt die App selbst.</p>` : `<div id="camhost"></div><div class="actions"><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`}`}
               ${this.error ? `<p class="bad">${esc(this.error)}</p>` : ''}
               `}
           </section>
@@ -233,15 +232,10 @@ export class RealMatchView {
       c.setAttribute('cx', d.x); c.setAttribute('cy', d.y); c.setAttribute('r', 3.5); c.setAttribute('fill', '#4cc9f0'); c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 1);
       layer.appendChild(c);
     }
-    // Ziehen und Loslassen: Der Zielpunkt sitzt beim Finger über der Fingerkuppe (sichtbar), das Feld steht groß darüber;
-    // gewertet wird beim Loslassen. So verdeckt der Finger das Ziel nicht, und man kann nachkorrigieren.
+    // Der Dart liegt exakt am Berührpunkt (kein Versatz); gewertet wird beim Loslassen, bis dahin kann man ziehen.
     const label = this.root.querySelector('#pick');
     const aimLayer = svg.querySelector('#layer-aim');
-    const point = (e) => {
-      const p = toBoard(svg, e);
-      if (e.pointerType === 'touch' || e.pointerType === 'pen') p.y -= LIFT * (2 * VIEW) / svg.getBoundingClientRect().height;
-      return p;
-    };
+    const point = (e) => toBoard(svg, e);
     const show = (p) => {
       const h = hitAt(p.x, p.y);
       aimLayer.innerHTML = `<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="none" stroke="#f9c74f" stroke-width="1.6"/><path d="M${p.x - 9} ${p.y}H${p.x + 9}M${p.x} ${p.y - 9}V${p.y + 9}" stroke="#f9c74f" stroke-width="1.2"/>`;
