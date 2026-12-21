@@ -72,7 +72,7 @@ export class TrainingView {
     };
     const items = [['heute', 'Heute', 'dashboard'], ['training', 'Training', 'training'], ['kalender', 'Kalender', 'kalender'], ['karriere', 'Karriere', 'historie'], ['welt', 'Welt', 'welt']];
     const cur = ['inbox', 'finanzen'].includes(this.tab) ? 'dashboard' : this.tab;
-    return `<nav class="bar" aria-label="Hauptnavigation">${items.map(([k, l, t]) => `<button data-act="tab-${t}" class="${cur === t ? 'on' : ''}" ${cur === t ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${icon[k]}</svg><span>${l}</span></button>`).join('')}</nav>`;
+    return `<nav class="tabbar" aria-label="Hauptnavigation">${items.map(([k, l, t]) => `<button data-act="tab-${t}" class="${cur === t ? 'on' : ''}" ${cur === t ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${icon[k]}</svg><span>${l}</span></button>`).join('')}</nav>`;
   }
 
   renderPage() {
@@ -360,7 +360,17 @@ export class TrainingView {
     let hero;
     if (test) hero = `<section class="hero ink"><span class="eyebrow">Zum Start</span><h2>Testphase</h2><p>${TEST_LEGS} Legs ohne Gegner ${info('Bevor es losgeht, ermittelt die App deinen Average und deine Doppelquote. Jede Aufnahme eintippen; ohne Gegner kommt jedes Leg bis zum Finish.', 'Testphase')}</p><button class="cta" data-act="test">Testphase starten</button></section>`;
     else if (pm) hero = `<section class="hero red"><span class="eyebrow">Spiel offen · ${esc(pm.tournament)}</span><h2>${esc(pm.round)}</h2><p>gegen <b>${esc(pm.opponent.name)}</b>, Ø ${fmt1(overall(pm.opponent.ratings))} ${info('Die Turnierwoche läuft erst weiter, wenn dein Spiel entschieden ist. Wirf es am Board und trage die Darts ein.', 'Turnierspiel')}</p><button class="cta" data-act="world-play">Spielen</button></section>`;
-    else hero = `<section class="hero ink"><span class="eyebrow">Nächster Termin</span><h2>${esc(appt.head)}</h2>${appt.lines.map((l) => `<p>${esc(l)}</p>`).join('')}<div class="ctas"><button class="cta" data-act="week">Woche abschließen</button><button class="cta ghost" data-act="weeks4">4 Wochen</button></div></section>`;
+    else hero = `<div class="ctas dashctas"><button class="cta" data-act="week">Woche abschließen</button><button class="cta ghost" data-act="weeks4">4 Wochen</button></div>`;
+    const tile = (tab, title, body, { cls = '', badge = '' } = {}) => `<button class="dtile ${cls}" data-act="tab-${tab}"><span class="dt">${title}${badge ? ` <span class="count">${badge}</span>` : ''}</span>${body}<i class="chev" aria-hidden="true"></i></button>`;
+    // Kalender-Kachel: nächster Termin plus die kommenden Wochen
+    const strip = w ? humanCalendar(w, 4).map((c) => {
+      const ent = c.events.find((x) => x.entered);
+      const top = ent ?? [...c.events].sort((a, b) => b.ev.tier - a.ev.tier)[0];
+      return `<span class="wk4 ${ent ? 'in' : ''} ${c.week === w.week ? 'now' : ''}"><small>W${c.week}${c.week === w.week ? ' · jetzt' : ''}</small><b>${top ? esc(top.ev.short ?? top.ev.name) : '–'}</b></span>`;
+    }).join('') : '';
+    const inboxItems = [...fin.offers.map((o) => `Sponsor: ${o.name}`), ...(fin.exhib ?? []).map((o) => `Exhibition gegen ${o.oppName}`)];
+    const nameOf = (id) => w?.players.find((x) => x.id === id)?.name ?? '?';
+    const top3 = table.slice(0, 3).map((r) => `<span class="small"><span class="muted">${r.rank}.</span> ${esc(nameOf(r.id))} <span class="muted">${eur(r.money)}</span></span>`).join('');
     this.root.innerHTML = `
       <main class="career dash">
         <header class="mast">
@@ -368,12 +378,13 @@ export class TrainingView {
           <h1 class="weeknum"><small>Woche</small>${this.c.week}</h1>
         </header>
         ${hero}
-        <section class="list">
-          ${row('inbox', 'Posteingang', inbox ? `<span class="count">${inbox}</span>` : 'leer', inbox ? 'Einladungen und Angebote' : 'Nichts Neues')}
-          ${row('welt', 'Weltrang', me ? `Platz ${me.rank}` : '–', me ? `${eur(me.money)} in 24 Monaten · ${me.tourCard ? 'Tourkarte' : 'keine Tourkarte'}` : '')}
-          ${row('historie', 'Bilanz', rec.played ? `${rec.won}–${rec.lost}` : '–', rec.played ? `Ø ${agg.avg ? fmt1(agg.avg) : '–'} · ${agg.c180}× 180` : 'Noch keine Matches', form ? `<span class="form">${form}</span>` : '')}
-          ${row('finanzen', 'Finanzen', `<span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span>`, `${fin.sponsors.length}/${MAX_SPONSORS} Sponsoren · Ruf ${Math.round(fin.reputation)}`)}
-          ${row('training', 'Training', `${real.sessions.length}`, lastSess ? `zuletzt ${esc(lastSess.name ?? 'Training')}, Woche ${lastSess.week}` : 'Noch keine Übung')}
+        <section class="dgrid">
+          ${tile('kalender', 'Kalender', `<b class="dv ${appt.hot ? 'hot' : ''}">${esc(appt.head)}</b>${appt.lines.slice(0, 1).map((l) => `<span class="muted small">${esc(l)}</span>`).join('')}<div class="strip">${strip}</div>`, { cls: `wide ${appt.hot ? 'hot' : ''}` })}
+          ${tile('inbox', 'Posteingang', `<b class="dv">${inbox ? `${inbox} neu` : 'Leer'}</b>${inboxItems.slice(0, 2).map((l) => `<span class="small">${esc(l)}</span>`).join('') || '<span class="muted small">Einladungen und Angebote erscheinen hier</span>'}`, { badge: inbox || '' })}
+          ${tile('historie', 'Karriere', rec.played ? `<b class="dv">${rec.won}–${rec.lost}</b><span class="small">Ø ${agg.avg ? fmt1(agg.avg) : '–'} · ${agg.c180}× 180</span>${form ? `<span class="form">${form}</span>` : ''}` : '<b class="dv">–</b><span class="muted small">Noch keine Matches</span>')}
+          ${tile('training', 'Training', `<b class="dv">${e.known ? `Ø ${fmt1(e.avg)}` : '–'}</b><span class="small">${e.known ? `Doppel ${Math.round(e.dbl * 100)} %` : 'Testphase offen'}</span><span class="muted small">${lastSess ? `zuletzt ${esc(lastSess.name ?? 'Training')}` : `${real.sessions.length} ${real.sessions.length === 1 ? "Sitzung" : "Sitzungen"}`}</span>`)}
+          ${tile('finanzen', 'Finanzen', `<b class="dv ${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</b><span class="small">${fin.last ? `Letzte Woche ${fin.last.net >= 0 ? '+' : '−'}${eur(Math.abs(fin.last.net))}` : 'Noch keine Abrechnung'}</span><span class="muted small">${fin.sponsors.length}/${MAX_SPONSORS} Sponsoren</span>`)}
+          ${tile('welt', 'Welt', me ? `<b class="dv">Platz ${me.rank}</b><span class="small ${me.tourCard ? 'up' : 'muted'}">${me.tourCard ? 'Tourkarte' : 'Keine Tourkarte'}</span>${top3}` : '<span class="muted small">Keine Welt</span>', { cls: 'wide' })}
         </section>
         ${this.scalePanel(w, e.known)}
       </main>`;
