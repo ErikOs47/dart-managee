@@ -2,7 +2,8 @@
 import { overall } from '../core/player.js';
 import { rankTable, strengthRank, TOUR_CARDS } from '../core/ranking.js';
 import { humanCalendar, pendingOf, HUMAN_ID } from '../core/world.js';
-import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable } from '../core/calendar.js';
+import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable, weekEvents } from '../core/calendar.js';
+import { monthOfWeek, monthRows, monthLabel, weekRange, DOW } from '../core/gamecal.js';
 import { finOf, canAfford, canAffordExhibition, eventCost, weeklyCost, acceptOffer, declineOffer, setJob, MAX_SPONSORS, LIVING, JOB_PAY } from '../core/economy.js';
 import { COUNTRIES } from '../core/names.js';
 import { CATALOG, measureOf } from '../core/drills.js';
@@ -31,6 +32,8 @@ export class TrainingView {
     this.onDrill = onDrill;           // ('scoring' | 'bobs27', Karriere) → startet ein Trainingsspiel
     this.onPlayWorld = onPlayWorld; // (Karriere) → startet das offene Turnierspiel im Matchbildschirm
     this.tab = 'dashboard';
+    this.calMonth = null;  // Kalender: angezeigter Monat (Index) und gewählte Woche
+    this.calSel = null;
     this.metric = null;    // Training: geöffnete Kennzahl (Detailseite)
     this.range = '13w';    // Training: Zeitraum der Fortschrittskarten
     this.period = 'all';   // Meine Karriere: Zeitraum und Art der Matches
@@ -231,6 +234,9 @@ export class TrainingView {
     else if (act.startsWith('wsort-')) { this.wsort = act.slice(6); this.render(); }
     else if (act === 'player') { this.profileId = e.target.closest('[data-act]').dataset.id; this.wtab = 'players'; this.render(); }
     else if (act === 'wev') { this.wev = e.target.closest('[data-act]').dataset.ev; this.render(); }
+    else if (act === 'cal-prev' || act === 'cal-next') this.calStep(act === 'cal-next' ? 1 : -1);
+    else if (act === 'cal-today') { this.calMonth = null; this.calSel = null; this.calRefresh(0); }
+    else if (act === 'calweek') { if (!this._swiped) { this.calSel = Number(e.target.closest('[data-act]').dataset.week); this.calRefresh(0); } }
     else if (act.startsWith('range-')) { this.range = act.slice(6); this.render(); }
     else if (act.startsWith('metric-')) { this.metric = act.slice(7) === 'back' ? null : act.slice(7); this.render(); window.scrollTo(0, 0); }
     else if (act === 'tab-dashboard') { this.tab = 'dashboard'; this.render(); window.scrollTo(0, 0); }
@@ -607,44 +613,121 @@ export class TrainingView {
     return `<p>Weltrangliste: Platz <b>${me.rank}</b> (${eur(me.money)}) · ${me.tourCard ? `<span class="up">Tourkarte${me.rank > RANK_CARDS && until ? ` (Q-School, bis Woche ${until})` : ''}</span>` : 'keine Tourkarte'}${q ? ' · <span class="up">für die WM qualifiziert</span>' : ''}</p>`;
   }
 
+  /** Kalender: Monatsübersicht (wischen oder Pfeile), darunter die gewählte Woche. */
+  calendarState() {
+    const w = this.world;
+    const lo = monthOfWeek(0);
+    const hi = monthOfWeek(w.week + 100);
+    const cur = monthOfWeek(w.week);
+    if (this.calMonth === null) this.calMonth = cur;
+    this.calMonth = Math.min(hi, Math.max(lo, this.calMonth));
+    if (this.calSel === null) this.calSel = w.week;
+    return { lo, hi, cur };
+  }
+
+  calStep(dir) {
+    const { lo, hi } = this.calendarState();
+    const next = this.calMonth + dir;
+    if (next < lo || next > hi) return;
+    this.calMonth = next;
+    this.calRefresh(dir);
+  }
+
+  calRefresh(dir) {
+    const el = this.root.querySelector('.calwrap');
+    if (!el) return;
+    el.innerHTML = this.calHtml();
+    const g = el.querySelector('.mgrid');
+    if (g && dir) g.classList.add(dir > 0 ? 'in-right' : 'in-left');
+  }
+
+  /** Einträge einer Woche: Turniere mit Berechtigung (aus humanCalendar) oder, außerhalb des Planungsfensters, nur die Vorlagen. */
+  calEntry(week, cal) {
+    const w = this.world;
+    return cal.find((c) => c.week === week) ?? { week, events: weekEvents(week).map((id) => ({ id, ev: EVENTS[id], ok: false, reason: week < w.week ? '' : 'noch nicht planbar', entered: w.entries?.[week] === id })) };
+  }
+
+  calHtml() {
+    const w = this.world;
+    const { lo, hi, cur } = this.calendarState();
+    const cal = humanCalendar(w, 110);
+    const rows = monthRows(this.calMonth).map((r) => {
+      const days = r.days.map((d) => `<i class="${d.inMonth ? '' : 'out'}">${d.d}</i>`).join('');
+      if (r.week === null) return `<div class="wk none"><span class="kw"></span><span class="days">${days}</span></div>`;
+      const c = this.calEntry(r.week, cal);
+      const entered = c.events.find((e) => e.entered);
+      const top = entered ?? c.events[0];
+      const played = w.results.some((x) => x.week === r.week && x.human);
+      const past = r.week < w.week;
+      const label = top ? `${played ? '✓ ' : ''}${top.ev.short}${c.events.length > 1 && !entered ? ` +${c.events.length - 1}` : ''}` : '';
+      const cls = ['wk', r.week === w.week ? 'now' : '', r.week === this.calSel ? 'sel' : '', past ? 'past' : '', r.belongs ? '' : 'edge'].join(' ');
+      const mk = top ? `<span class="mk t${top.ev.tier} ${entered || played ? 'in' : ''}">${esc(label)}</span>` : '';
+      return `<button class="${cls}" data-act="calweek" data-week="${r.week}" aria-label="Woche ${r.week}"><span class="kw">${r.week}</span><span class="days">${days}</span>${mk}</button>`;
+    }).join('');
+    const nav = (dir, dis) => `<button class="mnav" data-act="cal-${dir}" ${dis ? 'disabled' : ''} aria-label="${dir === 'prev' ? 'Vorheriger Monat' : 'Nächster Monat'}"><i class="chev ${dir}"></i></button>`;
+    const head = `<div class="mhead">${nav('prev', this.calMonth <= lo)}<div class="mtitle"><b>${esc(monthLabel(this.calMonth))}</b>${this.calMonth !== cur ? '<button class="quiet" data-act="cal-today">Heute</button>' : '<span class="muted small">Saison ' + (Math.floor(w.week / 52) + 1) + '</span>'}</div>${nav('next', this.calMonth >= hi)}</div>`;
+    return `${head}<div class="dow"><span></span>${DOW.map((d) => `<i>${d}</i>`).join('')}</div><div class="mgrid">${rows}</div>${this.weekDetail(cal)}`;
+  }
+
+  weekDetail(cal) {
+    const w = this.world;
+    const week = this.calSel;
+    const c = this.calEntry(week, cal);
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
+    const items = c.events.map((e) => {
+      const cost = eventCost(e.id);
+      const afford = canAfford(finOf(this.c), e.id);
+      const past = week < w.week;
+      const btn = past ? '' : e.entered
+        ? `<span class="up">✓ angemeldet</span> <button data-act="leave" data-week="${week}">Abmelden</button>`
+        : e.ok && afford ? `<button data-act="enter" data-week="${week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${e.ok ? `zu wenig Geld (kostet ${eur(cost)})` : esc(e.reason)}</span>`;
+      return `<li class="${e.ok || past ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${TIER_NAMES[e.ev.tier]}${cost ? ` · Kosten ${eur(cost)}` : ''}</span> ${info(`${e.ev.size} Plätze. Zugang: ${e.ev.entry}. Modus: ${describeFormat(e.ev)}.`, e.ev.name)}${btn ? `<br>${btn}` : ''}</li>`;
+    }).join('');
+    const res = w.results.filter((r) => r.week === week && (r.human || r.tier >= 2)).map((r) => `<li><b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ''}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
+    const tag = week === w.week ? 'diese Woche' : week < w.week ? 'vorbei' : `in ${week - w.week} Woche${week - w.week > 1 ? 'n' : ''}`;
+    return `<div class="wdetail"><div class="wd-head"><h3>Woche ${week} · ${esc(weekRange(week))}</h3><span class="wtag ${week === w.week ? 'now' : ''}">${tag}</span></div>
+      ${res ? `<ul class="log wres">${res}</ul>` : ''}
+      <ul class="log">${items || '<li class="muted">Kein Turnier.</li>'}</ul></div>`;
+  }
+
   renderCalendar() {
     const w = this.world;
     const table = rankTable(w.players, w.ledger, w.week, w.cards);
-    const cal = humanCalendar(w, 10);
     const p = this.p;
     const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
-    const rows = cal.map((c) => {
-      const items = c.events.map((e) => {
-        const tier = TIER_NAMES[e.ev.tier];
-        const cost = eventCost(e.id);
-        const afford = canAfford(finOf(this.c), e.id);
-        const btn = e.entered
-          ? `<span class="up">✓ angemeldet</span> <button data-act="leave" data-week="${c.week}">Abmelden</button>`
-          : e.ok && afford ? `<button data-act="enter" data-week="${c.week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${e.ok ? `zu wenig Geld (kostet ${eur(cost)})` : esc(e.reason)}</span>`;
-        return `<li class="${e.ok ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${tier}${cost ? ` · Kosten ${eur(cost)}` : ''}</span> ${info(`${e.ev.size} Plätze. Zugang: ${e.ev.entry}. Modus: ${describeFormat(e.ev)}.`, e.ev.name)}<br>${btn}</li>`;
-      }).join('');
-      return `<tr><td class="nowrap">${c.week === w.week ? '<b>diese Woche</b>' : `Woche ${c.week}`}<br><span class="muted small">Jahr ${Math.floor(c.week / 52) + 1}, KW ${c.yearWeek + 1}</span></td><td><ul class="log">${items}</ul></td></tr>`;
-    }).join('');
     const results = [...w.results].reverse().filter((r) => r.human || r.tier >= 2).slice(0, 14).map((r) => `<li><span class="muted">W${r.week}</span> <b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ` (${r.survivors} ${r.id === 'qschool' ? 'Tourkarten' : 'Qualifizierte'})`}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
-          <div><h1>Turnierkalender</h1><span class="muted">${esc(p.name)} · Woche ${w.week}</span></div>
+          <div><h1>Kalender</h1><span class="muted">${esc(p.name)} · Woche ${w.week}</span></div>
           <div class="actions">${this.tabs()}</div>
         </header>
+        <section class="calwrap">${this.calHtml()}</section>
         <div class="cgrid">
           <section class="panel wide">
             <h3>Dein Stand ${info(`Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 und 28 jedes Jahres).`, 'Turnierkalender')}</h3>
             ${this.standing(table)}
-            
-          </section>
-          <section class="panel wide"><h3>Nächste Wochen</h3>
-            <table class="stats cal"><tbody>${rows}</tbody></table>
           </section>
           ${this.prizePanel()}
           <section class="panel wide"><h3>Letzte Ergebnisse</h3><ul class="log">${results || '<li class="muted">Noch keine Ergebnisse.</li>'}</ul></section>
         </div>
       </main>`;
+    // Wischen: horizontal über das Monatsgitter wechselt den Monat
+    const el = this.root.querySelector('.calwrap');
+    let x0 = null; let y0 = 0;
+    el.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; });
+    const end = (e) => {
+      if (x0 === null) return;
+      const dx = e.clientX - x0; const dy = e.clientY - y0; x0 = null;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        this._swiped = true; setTimeout(() => { this._swiped = false; }, 350);
+        this.calStep(dx < 0 ? 1 : -1);
+      }
+    };
+    // pointerup am Fenster, damit auch Wischen über den Rand hinaus zählt
+    const up = (e) => { if (!el.isConnected) { window.removeEventListener('pointerup', up); return; } end(e); };
+    window.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', () => { x0 = null; });
   }
 
   persist() { this.onSave(this.c); }
