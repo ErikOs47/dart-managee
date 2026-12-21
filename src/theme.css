@@ -400,3 +400,31 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline-color:
 .wtag { font-size: 11px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; color: var(--ink2); white-space: nowrap; }
 .wtag.now { color: var(--red); }
 .wdetail ul.log.wres > li { color: var(--act); }
+
+/* Zahleneingabe per Tastenfeld */
+.dslots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 8px; }
+.dslot { display: grid; gap: 2px; justify-items: center; padding: 8px 4px 6px; min-height: 88px; background: var(--surface); border: 1.5px solid var(--hair); border-radius: var(--r); font-weight: 600; }
+.dslot small { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink2); }
+.dslot b { font-size: 34px; line-height: 1.1; font-weight: 800; font-stretch: 70%; font-variant-numeric: tabular-nums; }
+.dslot em { font-style: normal; font-size: 13px; color: var(--ink2); min-height: 16px; font-variant-numeric: tabular-nums; }
+.dslot.on { border-color: var(--act); box-shadow: 0 0 0 1px var(--act), 0 0 14px rgba(45, 255, 138, .35); }
+.dslot.bad { border-color: var(--red); color: var(--red); }
+.dsum { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; color: var(--ink2); margin-bottom: 8px; }
+.dsum b { color: var(--ink); font-size: 22px; font-weight: 800; font-stretch: 70%; }
+.dsum i { font-style: normal; font-weight: 700; color: var(--ink); }
+.dsum b.bad { color: var(--red); }
+.dsum b.up { color: var(--act); }
+.dtries { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 13px; color: var(--ink2); }
+.dtries > span { flex: 1; }
+.dtries button { min-width: 44px; min-height: 40px; padding: 0; }
+.keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 10px; }
+.keypad button { min-height: 58px; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+button.big { min-height: 56px; font-size: 18px; flex: 1; }
+.real .rscores { position: sticky; top: 0; z-index: 5; background: var(--paper); padding: 6px 0; }
+.dslot { min-height: 74px; }
+.dslot b { font-size: 30px; }
+.keypad button { min-height: 50px; }
+.keypad { gap: 6px; }
+button.big { min-height: 52px; }
+.real .rs { padding: 8px 14px 6px; }
+.real .rs b { font-size: 46px; line-height: 1; }
