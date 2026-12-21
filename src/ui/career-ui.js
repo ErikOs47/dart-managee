@@ -2,7 +2,8 @@
 import { overall } from '../core/player.js';
 import { rankTable, strengthRank, TOUR_CARDS } from '../core/ranking.js';
 import { humanCalendar, pendingOf, HUMAN_ID } from '../core/world.js';
-import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable } from '../core/calendar.js';
+import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable, weekEvents } from '../core/calendar.js';
+import { monthOfWeek, monthRows, monthLabel, weekRange, DOW } from '../core/gamecal.js';
 import { finOf, canAfford, canAffordExhibition, eventCost, weeklyCost, acceptOffer, declineOffer, setJob, MAX_SPONSORS, LIVING, JOB_PAY } from '../core/economy.js';
 import { COUNTRIES } from '../core/names.js';
 import { CATALOG, measureOf } from '../core/drills.js';
@@ -12,7 +13,9 @@ import { PERIODS, KINDS, select, aggregate, bySeason, delta, seasonOf } from '..
 import { winnerEvents, winnersOf, titleTable, earnTable, seasonRace, profile, fieldStats, yearOf } from '../core/worldstats.js';
 import { SCALES, makeScale, scaleSummary } from '../core/scale.js';
 import { lineChart } from './chart.js';
-import { esc, fmt1 } from './dom.js';
+import { progress, METRICS, METRIC_ORDER, RANGES, rangeName, formatMetric } from '../core/progress.js';
+import { spark, trend } from './spark.js';
+import { esc, fmt1, info } from './dom.js';
 
 export const CAREER_KEY = 'darts:career';
 
@@ -29,6 +32,10 @@ export class TrainingView {
     this.onDrill = onDrill;           // ('scoring' | 'bobs27', Karriere) → startet ein Trainingsspiel
     this.onPlayWorld = onPlayWorld; // (Karriere) → startet das offene Turnierspiel im Matchbildschirm
     this.tab = 'dashboard';
+    this.calMonth = null;  // Kalender: angezeigter Monat (Index) und gewählte Woche
+    this.calSel = null;
+    this.metric = null;    // Training: geöffnete Kennzahl (Detailseite)
+    this.range = '13w';    // Training: Zeitraum der Fortschrittskarten
     this.period = 'all';   // Meine Karriere: Zeitraum und Art der Matches
     this.kind = 'all';
     this.wtab = 'oom';     // Welt: Unterseite, Sortierung, gewähltes Profil, Turnier
@@ -49,7 +56,27 @@ export class TrainingView {
   get p() { return this.c.player; }
 
   render() {
-    if (this.tab === 'training') return this.renderTraining();
+    this.renderPage();
+    this.root.insertAdjacentHTML('beforeend', this.navbar());
+    this.root.dataset.tab = this.tab;
+  }
+
+  /** Untere Navigation: fünf Hauptbereiche; Posteingang und Finanzen gehören zu „Heute“. */
+  navbar() {
+    const icon = {
+      heute: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
+      training: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8" fill="currentColor"/>',
+      kalender: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+      karriere: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
+      welt: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>',
+    };
+    const items = [['heute', 'Heute', 'dashboard'], ['training', 'Training', 'training'], ['kalender', 'Kalender', 'kalender'], ['karriere', 'Karriere', 'historie'], ['welt', 'Welt', 'welt']];
+    const cur = ['inbox', 'finanzen'].includes(this.tab) ? 'dashboard' : this.tab;
+    return `<nav class="bar" aria-label="Hauptnavigation">${items.map(([k, l, t]) => `<button data-act="tab-${t}" class="${cur === t ? 'on' : ''}" ${cur === t ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${icon[k]}</svg><span>${l}</span></button>`).join('')}</nav>`;
+  }
+
+  renderPage() {
+    if (this.tab === 'training') return this.metric ? this.renderMetric() : this.renderTraining();
     if (this.tab === 'inbox') return this.renderInbox();
     if (this.tab === 'welt' && this.world) return this.renderWorld();
     if (this.tab === 'kalender' && this.world) return this.renderCalendar();
@@ -90,22 +117,18 @@ export class TrainingView {
             <p>Bevor die Karriere startet, ermittelt die App deinen Average und deine Doppelquote. Du wirfst ${TEST_LEGS} Legs 501 allein am Board und tippst jede Aufnahme ein. Ohne Gegner kommst du in jedem Leg bis zum Finish, so entstehen genug Doppelversuche. Wirf ruhig, wie du im Match werfen würdest. Das Spiel läuft erst danach weiter.</p>
             <div class="actions"><button class="primary" data-act="test">Testphase starten</button></div>
           </section>` : ''}
-          <section class="panel wide"><details open><summary><h3>Deine Werte (aus echten Würfen)</h3></summary>          
-            ${rows}
-            <p class="muted small">Scoring ← Average, Doppel ← Doppelquote, geschätzt aus deinen echten Würfen (Datenbasis: ${e.rawDarts} Darts, ${e.rawTries} Doppelversuche aus ${e.sessions} ${e.sessions === 1 ? 'Sitzung' : 'Sitzungen'}). Neuere Würfe zählen mehr: Daten, die ein halbes Jahr alt sind, zählen nur noch halb. ${real.prior ? `Dazu kommt deine Anfangs-Selbsteinschätzung (Ø ${fmt1(real.prior.avg)}, Doppel ${Math.round(real.prior.dbl * 100)} %) mit geringem Gewicht.` : ''}${e.rawTries && e.rawTries < 60 ? ` Mit nur ${e.rawTries} Doppelversuchen ist die Doppelquote noch ungenau (grob ±5 Prozentpunkte); sie schärft sich mit jedem Match und Training.` : ''}</p>
-          </details></section>
-          <section class="panel wide"><details open><summary><h3>Trainingsspiele</h3></summary>
+          ${this.progressSection(tested)}
+          <section class="panel wide"><details open><summary><h3>Trainingsspiele ${info(`„Average“ und „Doppelquote“ fließen in deine Werte ein, „nur Protokoll“ nicht. Doppelübungen zählen nur für die Doppelquote, nie für den Average. Regeln und Quellen stehen in CONCEPT.md.`, 'Trainingsspiele')}</h3></summary>
             ${this.drillCatalog(test)}
           </details></section>
           <section class="panel wide"><details><summary><h3>Trainingsmatch gegen einen Gegner</h3></summary>
-            <p class="small"><b>Trainingsmatch gegen einen Gegner</b></p>
             <div class="slots">
               <label>Gegner<select id="opp">${this.opponents.map((o) => `<option value="${o.id}">${esc(o.name)} · ${esc(o.tier)}</option>`).join('')}</select></label>
               <label>Format<select id="fmt"><option value="legs3">Erster auf 3 Legs</option><option value="legs5" selected>Erster auf 5 Legs</option><option value="sets2">2 Gewinnsätze</option></select></label>
               <div class="actions" style="align-self:end"><button class="primary" data-act="play" ${test ? 'disabled' : ''}>Match starten</button></div>
             </div>
           </details></section>
-          <section class="panel wide"><details><summary><h3>Training von Hand protokollieren</h3></summary>          
+          <section class="panel wide"><details><summary><h3>Training von Hand protokollieren ${info(`Zum Beispiel aus einer Trainings-App oder einem Zettel. Punkte gesamt = alle Punkte, die du in diesen Darts erzielt hast (Average = Punkte ÷ Darts × 3). Für die Doppelquote zählen nur Darts, die auf ein Doppel gingen.`, 'Training protokollieren')}</h3></summary>          
             <div class="logform">
               <label>Darts geworfen<input id="l-darts" type="number" min="3" inputmode="numeric" placeholder="z. B. 300"></label>
               <label>Punkte gesamt<input id="l-points" type="number" min="0" inputmode="numeric" placeholder="z. B. 5100"></label>
@@ -114,7 +137,7 @@ export class TrainingView {
               <label>180er<input id="l-180" type="number" min="0" inputmode="numeric" placeholder="optional"></label>
             </div>
             ${this.notice ? `<p class="bad small">${esc(this.notice)}</p>` : ''}
-            <p class="muted small">Zum Beispiel aus einer Trainings-App oder einem Zettel. Punkte gesamt = alle Punkte, die du in diesen Darts erzielt hast (Average = Punkte ÷ Darts × 3). Für die Doppelquote zählen nur Darts, die auf ein Doppel gingen.</p>
+            
             <div class="actions"><button class="primary" data-act="log-save">Einheit speichern</button></div>
             <ul class="log">${hist || '<li class="muted">Noch keine Sitzung. Matches gegen die Welt zählen automatisch mit.</li>'}</ul>
           </details></section>
@@ -122,11 +145,63 @@ export class TrainingView {
       </main>`;
   }
 
+  /** Segmentwahl für den Zeitraum (Fortschritt). */
+  rangeControl() {
+    return `<div class="seg" role="tablist">${RANGES.map((r) => `<button role="tab" aria-selected="${this.range === r.id}" class="${this.range === r.id ? 'on' : ''}" data-act="range-${r.id}">${r.label}</button>`).join('')}</div>`;
+  }
+
+  /** Fortschritt wie in Apple Health: eine Karte je Kennzahl mit Wert, Veränderung und Verlauf; Antippen öffnet die Detailseite. */
+  progressSection(tested) {
+    const cards = METRIC_ORDER.map((id) => {
+      const g = progress(this.c, id, this.range);
+      const m = g.metric;
+      const has = g.value !== null;
+      const delta = g.delta === null ? (has ? 'Kein Vergleich' : 'Noch keine Daten') : `${g.delta >= 0 ? '▲' : '▼'} ${formatMetric({ digits: m.digits }, Math.abs(g.delta))}${m.unit === '%' ? ' Pkt.' : ''} zum Zeitraum davor`;
+      return `<button class="mcard m-${id}" data-act="metric-${id}">
+        <span class="mtop"><span class="mname"><i></i>${m.label}</span><span class="mwhen">${RANGES.find((r) => r.id === this.range).label} ›</span></span>
+        <span class="mmid"><span class="mval"><b>${formatMetric(m, g.value)}</b>${has && m.unit ? `<small>${m.unit}</small>` : ''}</span>${spark(g.points, m.kind)}</span>
+        <span class="mdelta ${g.delta !== null ? (g.delta >= 0 ? 'up' : 'down') : ''}">${delta}</span>
+      </button>`;
+    }).join('');
+    return `<section class="prog"><div class="sec"><h2>Fortschritt</h2></div>${this.rangeControl()}<div class="mcards">${cards}</div></section>`;
+  }
+
+  /** Detailseite einer Kennzahl: großer Wert, Verlauf, Kennzahlen des Zeitraums. */
+  renderMetric() {
+    const id = this.metric;
+    const g = progress(this.c, id, this.range);
+    const m = g.metric;
+    const e = estimate(this.c.real, this.c.week);
+    const fm = (v) => formatMetric(m, v);
+    const texts = {
+      avg: `Durchschnitt aller Sitzungen mit Punkten (Matches, Übungen, Protokoll): Punkte ÷ Darts × 3. Übungen nur für Doppel oder nur zum Protokoll zählen nicht. Daraus schätzt die App deinen Scoring-Wert fürs Spiel: neuere Würfe zählen mehr, ein halbes Jahr alte Daten nur noch halb (Datenbasis ${e.rawDarts} Darts aus ${e.sessions} ${e.sessions === 1 ? 'Sitzung' : 'Sitzungen'}).`,
+      dbl: `Treffer je Doppelversuch, auch aus Doppelübungen. Mit wenigen Versuchen schwankt der Wert stark (aktuell ${e.rawTries} Versuche insgesamt).`,
+      f9: 'Mittel der ersten drei Aufnahmen (neun Darts) jedes Legs aus deinen Matches. Gibt es erst für Matches ab dieser Version.',
+      c180: 'Summe aller 180er in Matches und protokollierten Einheiten im Zeitraum.',
+      darts: 'Alle geworfenen Darts aus Matches, Übungen und protokollierten Einheiten im Zeitraum.',
+    };
+    const rows = [
+      ['Einträge', g.n],
+      ...(m.kind === 'line' ? [['Bester Wochenwert', fm(g.best) + (m.unit ? ' ' + m.unit : '')], ['Ø der Wochenwerte', fm(g.avgOfPoints) + (m.unit ? ' ' + m.unit : '')], ['Zeitraum davor', g.prev === null ? '–' : fm(g.prev) + (m.unit ? ' ' + m.unit : '')]] : [['Stärkste Woche', fm(g.best)], ['Wochen mit Daten', g.weeks]]),
+    ].map(([l, v]) => `<li><span>${l}</span><b>${v}</b></li>`).join('');
+    const delta = g.delta === null ? '' : `<span class="mdelta ${g.delta >= 0 ? 'up' : 'down'}">${g.delta >= 0 ? '▲' : '▼'} ${fm(Math.abs(g.delta))}${m.unit === '%' ? ' Pkt.' : ''} zum Zeitraum davor</span>`;
+    this.root.innerHTML = `
+      <main class="career metric m-${id}">
+        <header class="chead"><button class="quiet" data-act="metric-back">‹ Training</button><div class="actions">${this.tabs()}</div></header>
+        <h1 class="mhero"><i></i>${m.label} ${info(texts[id], m.label)}</h1>
+        ${this.rangeControl()}
+        <div class="bigval"><b>${fm(g.value)}</b>${g.value !== null && m.unit ? `<small>${m.unit}</small>` : ''}<span class="muted">${rangeName(this.range)}</span></div>
+        ${delta}
+        ${trend(g.points, m, `${m.label}, ${rangeName(this.range)}`)}
+        <ul class="facts">${rows}</ul>
+      </main>`;
+  }
+
   drillCatalog(test) {
     const label = { avg: 'Average', doubles: 'Doppelquote', none: 'nur Protokoll' };
     const groups = [...new Set(CATALOG.map((c) => c.group))];
     return groups.map((g, gi) => `<details ${gi === 1 ? 'open' : ''}><summary class="small"><b>${esc(g)}</b></summary><div class="drillgrid">${CATALOG.filter((c) => c.group === g).map((c) => `<button data-act="drill" data-key="${c.key}" ${test ? 'disabled' : ''}>${esc(c.label)}<span class="muted small"> · ${label[measureOf(c)]}</span></button>`).join('')}</div></details>`).join('')
-      + '<p class="muted small">„Average“ und „Doppelquote“ fließen in deine Werte ein, „nur Protokoll“ nicht. Doppelübungen zählen nur für die Doppelquote, nie für den Average. Regeln und Quellen stehen in CONCEPT.md.</p>';
+      + '';
   }
 
   exhibitionPanel(blocked) {
@@ -134,17 +209,17 @@ export class TrainingView {
     const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
     const list = (fin.exhib ?? []).map((o) => `<li><b>${esc(o.oppName)}</b> <span class="muted small">(Weltrang ${o.oppRank}) · Erster auf 3 Legs · gültig bis Woche ${o.until - 1}</span><br><span class="small">Antrittsgeld ${eur(o.fee)}, Siegprämie ${eur(o.bonus)}, Reise ${eur(o.travel)}</span>
       <button data-act="exhib" data-id="${o.id}" ${blocked || !canAffordExhibition(fin, o) ? 'disabled' : ''}>Annehmen und spielen</button></li>`).join('');
-    return `<section class="panel wide"><h3>Exhibitions (Einladungen)</h3>
-      <ul class="log">${list || '<li class="muted">Keine Einladung. Je höher dein Ruf, desto häufiger und besser bezahlt. Neue Einladungen kommen beim Wochenabschluss.</li>'}</ul>
-      <p class="muted small">Schaukämpfe gegen bekannte Spieler: Antrittsgeld bekommst du auch bei einer Niederlage. Sie zählen nicht für die Rangliste, wohl aber für deine Werte und deinen Ruf. Beträge sind Modellwerte.</p></section>`;
+    return `<section class="panel wide"><h3>Exhibitions (Einladungen) ${info(`Schaukämpfe gegen bekannte Spieler: Antrittsgeld bekommst du auch bei einer Niederlage. Sie zählen nicht für die Rangliste, wohl aber für deine Werte und deinen Ruf. Beträge sind Modellwerte. Je höher dein Ruf, desto häufiger und besser bezahlt. Neue Einladungen kommen beim Wochenabschluss.`, 'Exhibitions')}</h3>
+      <ul class="log">${list || '<li class="muted">Keine Einladung.</li>'}</ul>
+      </section>`;
   }
 
   prizePanel() {
     const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
     const items = PRIORITY.map((id) => EVENTS[id]).map((ev) => `<details><summary><b>${esc(ev.name)}</b> <span class="muted small">${TIER_NAMES[ev.tier]}${ev.ranking === false ? ' · zählt nicht für die Rangliste' : ''}</span></summary>
       <table class="stats"><tbody>${prizeTable(ev).map((r) => `<tr><td>${esc(r.label)}</td><td class="num">${eur(r.amount)}</td></tr>`).join('')}</tbody></table></details>`).join('');
-    return `<section class="panel wide"><h3>Preisgelder</h3>${items}
-      <p class="muted small">Die Werte folgen den echten PDC-Preisgeldern (Welt: 2026/27, Players Championship 2026, Grand Slam, Matchplay und Grand Prix 2025, Premier League 2025, Challenge Tour 2026). Zuordnung zu den Spielnamen und Quellen stehen in CONCEPT.md. Die Preisgelder der Rangliste (Order of Merit) werden über 24 Monate gezählt.</p></section>`;
+    return `<section class="panel wide"><h3>Preisgelder ${info(`Die Werte folgen den echten PDC-Preisgeldern (Welt: 2026/27, Players Championship 2026, Grand Slam, Matchplay und Grand Prix 2025, Premier League 2025, Challenge Tour 2026). Zuordnung zu den Spielnamen und Quellen stehen in CONCEPT.md. Die Preisgelder der Rangliste (Order of Merit) werden über 24 Monate gezählt.`, 'Preisgelder')}</h3>${items}
+      </section>`;
   }
 
   handleClick(e) {
@@ -159,13 +234,18 @@ export class TrainingView {
     else if (act.startsWith('wsort-')) { this.wsort = act.slice(6); this.render(); }
     else if (act === 'player') { this.profileId = e.target.closest('[data-act]').dataset.id; this.wtab = 'players'; this.render(); }
     else if (act === 'wev') { this.wev = e.target.closest('[data-act]').dataset.ev; this.render(); }
-    else if (act === 'tab-dashboard') { this.tab = 'dashboard'; this.render(); }
-    else if (act === 'tab-training') { this.tab = 'training'; this.render(); }
-    else if (act === 'tab-inbox') { this.tab = 'inbox'; this.render(); }
-    else if (act === 'tab-welt') { this.tab = 'welt'; this.render(); }
-    else if (act === 'tab-kalender') { this.tab = 'kalender'; this.render(); }
-    else if (act === 'tab-finanzen') { this.tab = 'finanzen'; this.render(); }
-    else if (act === 'tab-historie') { this.tab = 'historie'; this.render(); }
+    else if (act === 'cal-prev' || act === 'cal-next') this.calStep(act === 'cal-next' ? 1 : -1);
+    else if (act === 'cal-today') { this.calMonth = null; this.calSel = null; this.calRefresh(0); }
+    else if (act === 'calweek') { if (!this._swiped) { this.calSel = Number(e.target.closest('[data-act]').dataset.week); this.calRefresh(0); } }
+    else if (act.startsWith('range-')) { this.range = act.slice(6); this.render(); }
+    else if (act.startsWith('metric-')) { this.metric = act.slice(7) === 'back' ? null : act.slice(7); this.render(); window.scrollTo(0, 0); }
+    else if (act === 'tab-dashboard') { this.tab = 'dashboard'; this.render(); window.scrollTo(0, 0); }
+    else if (act === 'tab-training') { this.tab = 'training'; this.metric = null; this.render(); window.scrollTo(0, 0); }
+    else if (act === 'tab-inbox') { this.tab = 'inbox'; this.metric = null; this.render(); window.scrollTo(0, 0); }
+    else if (act === 'tab-welt') { this.tab = 'welt'; this.metric = null; this.render(); window.scrollTo(0, 0); }
+    else if (act === 'tab-kalender') { this.tab = 'kalender'; this.metric = null; this.render(); window.scrollTo(0, 0); }
+    else if (act === 'tab-finanzen') { this.tab = 'finanzen'; this.metric = null; this.render(); window.scrollTo(0, 0); }
+    else if (act === 'tab-historie') { this.tab = 'historie'; this.metric = null; this.render(); window.scrollTo(0, 0); }
     else if (act === 'job') this.finAct((f) => setJob(f, !f.job));
     else if (act === 'offer-ok') this.finAct((f) => acceptOffer(f, Number(e.target.closest('[data-act]').dataset.id), this.world?.week ?? this.c.week));
     else if (act === 'offer-no') this.finAct((f) => declineOffer(f, Number(e.target.closest('[data-act]').dataset.id)));
@@ -212,17 +292,17 @@ export class TrainingView {
     const f = pm.fmt;
     const fmtText = f.setsToWin > 1 ? `${f.setsToWin} Gewinnsätze zu ${f.legsToWinSet} Legs${f.twoClear ? ', Entscheidungssatz mit zwei Legs Vorsprung' : ''}` : `erster auf ${f.legsToWinSet} Legs`;
     return `<section class="panel wide pending">
-      <h3>Turnierspiel wartet: ${esc(pm.tournament)}, ${esc(pm.round)}</h3>
+      <h3>Turnierspiel wartet: ${esc(pm.tournament)}, ${esc(pm.round)} ${info(`Die Turnierwoche läuft erst weiter, wenn dein Spiel entschieden ist. Wirf es am Board und trage die Darts ein.`, 'Turnierspiel')}</h3>
       <p>Du gegen <b>${esc(o.name)}</b> (${Math.floor(o.age)}, Ø ${fmt1(overall(o.ratings))}) · ${fmtText}</p>
-      <p class="muted small">Die Turnierwoche läuft erst weiter, wenn dein Spiel entschieden ist. Wirf es am Board und trage die Darts ein.</p>
+      
       <div class="actions"><button class="primary" data-act="world-play">Spielen</button></div>
     </section>`;
   }
 
   tabs() {
     const cash = `<span class="cash ${finOf(this.c).cash < 0 ? 'bad' : ''}" title="Kasse">${eur(finOf(this.c).cash)}</span>`;
-    const back = this.tab === 'dashboard' ? '' : '<button data-act="tab-dashboard">‹ Übersicht</button>';
-    return `${cash}${back}<button data-act="menu">Menü</button>`;
+    const back = ['inbox', 'finanzen'].includes(this.tab) ? '<button class="quiet" data-act="tab-dashboard">‹ Heute</button>' : '';
+    return `${back}${cash}<button class="quiet" data-act="menu" aria-label="Menü">Menü</button>`;
   }
 
   // Posteingang: offene Sponsorenangebote, Einladungen, Vertragsmeldungen
@@ -247,15 +327,17 @@ export class TrainingView {
     return { head: 'Keine Anmeldung', lines: open.length ? [`Diese Woche möglich: ${open.map((e) => e.ev.name).slice(0, 2).join(', ')}`] : ['Diese Woche kein Turnier für dich'] };
   }
 
-  /** Weltstärke für deine Matches (core/scale.js): Auswahl und Wirkung in Match-Average. */
+  /** Einstellungen: Weltstärke (core/scale.js) und Kurzformat. */
   scalePanel(w, tested) {
     if (!tested || !w) return '';
     const sc = this.c.scale ?? makeScale(w, this.c.player.ratings);
     const sum = scaleSummary(w, sc);
-    const chips = Object.values(SCALES).map((x) => `<button class="${sc.id === x.id ? 'primary' : ''}" data-act="scale-${x.id}">${x.name}</button>`).join('');
-    return `<section class="panel" style="margin-top:12px"><h3>Weltstärke</h3><div class="chips">${chips}</div>
-      <p class="small">${SCALES[sc.id]?.text ?? ''}</p>
-      <p class="muted small">In deinen Matches spielen die Gegner so: Weltspitze Ø ${fmt1(sum.top)}, Feldmitte Ø ${fmt1(sum.median)}, Feldrand Ø ${fmt1(sum.low)}${sc.id === 'echt' ? '' : ` (ohne Anpassung: Weltspitze Ø ${fmt1(sum.realTop)})`}. Die Welt selbst, Rangliste und Preisgelder bleiben unverändert; verbesserst du dich, rückst du nach oben.</p></section>`;
+    const seg = Object.values(SCALES).map((x) => `<button role="tab" aria-selected="${sc.id === x.id}" class="${sc.id === x.id ? 'on' : ''}" data-act="scale-${x.id}">${x.name}</button>`).join('');
+    return `<section class="settings"><div class="sec"><h2>Einstellungen</h2></div>
+      <div class="set"><span class="rl"><b>Weltstärke ${info(`${SCALES[sc.id]?.text ?? ''} In deinen Matches spielen die Gegner so: Weltspitze Ø ${fmt1(sum.top)}, Feldmitte Ø ${fmt1(sum.median)}, Feldrand Ø ${fmt1(sum.low)}${sc.id === 'echt' ? '' : ` (ohne Anpassung: Weltspitze Ø ${fmt1(sum.realTop)})`}. Die Welt selbst, Rangliste und Preisgelder bleiben unverändert; verbesserst du dich, rückst du nach oben.`, 'Weltstärke')}</b><small>Weltspitze Ø ${fmt1(sum.top)}</small></span></div>
+      <div class="seg wide" role="tablist">${seg}</div>
+      <label class="set toggle"><span class="rl"><b>Kurzformat ${info('Legs und Sätze werden halbiert, damit ein Turnierabend machbar bleibt. Die Gegner spielen im Turnierbaum weiter das volle Format.', 'Kurzformat')}</b></span><input type="checkbox" data-act="short" ${this.c.real.short ? 'checked' : ''}></label>
+    </section>`;
   }
 
   renderDashboard() {
@@ -265,7 +347,6 @@ export class TrainingView {
     const e = estimate(real, this.c.week);
     const test = needsTest(real);
     const pm = this.pending();
-    const blocked = !!pm || test;
     const w = this.world;
     const table = w ? rankTable(w.players, w.ledger, w.week, w.cards) : [];
     const me = table.find((r) => r.id === HUMAN_ID);
@@ -273,37 +354,28 @@ export class TrainingView {
     const agg = aggregate(select(this.c.matches ?? [], { week: this.c.week, period: 'all' }));
     const appt = this.nextAppointment();
     const inbox = this.inboxCount();
-    const items = [
-      ...fin.exhib?.map((o) => `Einladung: Exhibition gegen ${o.oppName} (${eur(o.fee)})`) ?? [],
-      ...fin.offers.map((o) => `Sponsor ${o.name}: ${eur(o.weekly)} pro Woche`),
-    ];
-    const form = (this.c.matches ?? []).slice(-6).map((m) => `<span class="dot ${m.won ? 'w' : 'l'}">${m.won ? 'S' : 'N'}</span>`).join('');
-    const bar = (v) => `<div class="mbar"><i style="width:${e.known ? v : 0}%"></i></div>`;
+    const form = (this.c.matches ?? []).slice(-6).map((m) => `<span class="res ${m.won ? 'w' : 'l'}" title="${m.won ? 'Sieg' : 'Niederlage'}">${m.won ? 'S' : 'N'}</span>`).join('');
     const lastSess = [...real.sessions].reverse().find((x) => x.kind === 'drill' || x.kind === 'practice');
-    const tile = (tab, title, body, { cls = '', badge = '' } = {}) => `<button class="dtile ${cls}" data-act="tab-${tab}"><span class="dt">${title}${badge ? ` <span class="badge">${badge}</span>` : ''}</span>${body}<span class="go">›</span></button>`;
+    const row = (tab, label, value, sub = '', extra = '') => `<button class="row" data-act="tab-${tab}"><span class="rl"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="rv">${value}${extra}</span><i class="chev" aria-hidden="true"></i></button>`;
+    let hero;
+    if (test) hero = `<section class="hero ink"><span class="eyebrow">Zum Start</span><h2>Testphase</h2><p>${TEST_LEGS} Legs ohne Gegner ${info('Bevor es losgeht, ermittelt die App deinen Average und deine Doppelquote. Jede Aufnahme eintippen; ohne Gegner kommt jedes Leg bis zum Finish.', 'Testphase')}</p><button class="cta" data-act="test">Testphase starten</button></section>`;
+    else if (pm) hero = `<section class="hero red"><span class="eyebrow">Spiel offen · ${esc(pm.tournament)}</span><h2>${esc(pm.round)}</h2><p>gegen <b>${esc(pm.opponent.name)}</b>, Ø ${fmt1(overall(pm.opponent.ratings))} ${info('Die Turnierwoche läuft erst weiter, wenn dein Spiel entschieden ist. Wirf es am Board und trage die Darts ein.', 'Turnierspiel')}</p><button class="cta" data-act="world-play">Spielen</button></section>`;
+    else hero = `<section class="hero ink"><span class="eyebrow">Nächster Termin</span><h2>${esc(appt.head)}</h2>${appt.lines.map((l) => `<p>${esc(l)}</p>`).join('')}<div class="ctas"><button class="cta" data-act="week">Woche abschließen</button><button class="cta ghost" data-act="weeks4">4 Wochen</button></div></section>`;
     this.root.innerHTML = `
       <main class="career dash">
-        <header class="chead">
-          <div><h1>${esc(p.name)}</h1><span class="muted">${Math.floor(p.age)} Jahre · Woche ${this.c.week}</span></div>
-          <div class="actions">${this.tabs()}</div>
+        <header class="mast">
+          <div class="mast-top"><span class="eyebrow">Saison ${seasonOf(this.c.week)} · ${esc(p.name)}, ${Math.floor(p.age)}</span><div class="actions">${this.tabs()}</div></div>
+          <h1 class="weeknum"><small>Woche</small>${this.c.week}</h1>
         </header>
-        ${test ? `<section class="panel pending"><h3>Testphase: ${TEST_LEGS} Legs ohne Gegner</h3><p class="small">Bevor es losgeht, ermittelt die App deinen Average und deine Doppelquote. Jede Aufnahme eintippen; ohne Gegner kommt jedes Leg bis zum Finish.</p><div class="actions"><button class="primary" data-act="test">Testphase starten</button></div></section>` : ''}
-        ${pm ? `<section class="panel pending"><h3>Turnierspiel wartet: ${esc(pm.tournament)}, ${esc(pm.round)}</h3><p>Du gegen <b>${esc(pm.opponent.name)}</b> (Ø ${fmt1(overall(pm.opponent.ratings))})</p><div class="actions"><button class="primary" data-act="world-play">Spielen</button></div></section>` : ''}
-        <section class="weekbar">
-          <div><b>Woche ${this.c.week}</b><span class="muted small">${blocked ? (pm ? 'erst das Turnierspiel beenden' : 'erst die Testphase') : 'bereit'}</span></div>
-          <div class="actions"><button class="primary" data-act="week" ${blocked ? 'disabled' : ''}>Woche abschließen</button><button data-act="weeks4" ${blocked ? 'disabled' : ''}>4 Wochen</button></div>
+        ${hero}
+        <section class="list">
+          ${row('inbox', 'Posteingang', inbox ? `<span class="count">${inbox}</span>` : 'leer', inbox ? 'Einladungen und Angebote' : 'Nichts Neues')}
+          ${row('welt', 'Weltrang', me ? `Platz ${me.rank}` : '–', me ? `${eur(me.money)} in 24 Monaten · ${me.tourCard ? 'Tourkarte' : 'keine Tourkarte'}` : '')}
+          ${row('historie', 'Bilanz', rec.played ? `${rec.won}–${rec.lost}` : '–', rec.played ? `Ø ${agg.avg ? fmt1(agg.avg) : '–'} · ${agg.c180}× 180` : 'Noch keine Matches', form ? `<span class="form">${form}</span>` : '')}
+          ${row('finanzen', 'Finanzen', `<span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span>`, `${fin.sponsors.length}/${MAX_SPONSORS} Sponsoren · Ruf ${Math.round(fin.reputation)}`)}
+          ${row('training', 'Training', `${real.sessions.length}`, lastSess ? `zuletzt ${esc(lastSess.name ?? 'Training')}, Woche ${lastSess.week}` : 'Noch keine Übung')}
         </section>
-        <div class="dgrid">
-          ${tile('kalender', 'Nächster Termin', `<b class="dv ${appt.hot ? 'hot' : ''}">${esc(appt.head)}</b>${appt.lines.map((l) => `<span class="muted small">${esc(l)}</span>`).join('')}`, { cls: appt.hot ? 'hot' : '' })}
-          ${tile('inbox', 'Posteingang', `<b class="dv">${inbox ? `${inbox} neu` : 'nichts Neues'}</b>${items.slice(0, 3).map((l) => `<span class="small">${esc(l)}</span>`).join('') || '<span class="muted small">Sponsorenangebote und Einladungen erscheinen hier.</span>'}`, { badge: inbox || '' })}
-          ${tile('training', 'Meine Werte', `<div class="arow"><span>Scoring</span>${bar(p.ratings.scoring)}<b>${e.known ? Math.round(p.ratings.scoring) : '–'}</b></div><div class="arow"><span>Doppel</span>${bar(p.ratings.doubles)}<b>${e.known ? Math.round(p.ratings.doubles) : '–'}</b></div><span class="muted small">${e.known ? `Ø ${fmt1(e.avg)} · Doppel ${Math.round(e.dbl * 100)} %` : 'Testphase offen'}</span>`)}
-          ${tile('training', 'Training', `<b class="dv">${real.sessions.length} ${real.sessions.length === 1 ? 'Sitzung' : 'Sitzungen'}</b><span class="muted small">${lastSess ? `zuletzt: ${esc(lastSess.name ?? 'Training')} (Woche ${lastSess.week})` : 'Noch keine Übung'}</span><span class="small">18 Übungen · Match</span>`)}
-          ${tile('historie', 'Meine Karriere', rec.played ? `<b class="dv">${rec.won}–${rec.lost}</b><span class="small">Ø ${agg.avg ? fmt1(agg.avg) : '–'} · Doppel ${agg.dbl === null ? '–' : Math.round(agg.dbl * 100) + ' %'} · ${agg.c180}× 180</span><span class="form">${form}</span>` : '<b class="dv">–</b><span class="muted small">Noch keine Matches</span>')}
-          ${tile('welt', 'Welt', me ? `<b class="dv">Platz ${me.rank}</b><span class="small">${eur(me.money)} in 24 Monaten</span><span class="${me.tourCard ? 'up' : 'muted'} small">${me.tourCard ? 'Tourkarte' : 'keine Tourkarte'}${w.history.length ? ` · Weltmeister: ${esc(w.winners?.filter((x) => x.e === 'worlds').at(-1)?.n ?? '–')}` : ''}</span>` : '<span class="muted small">Keine Welt</span>')}
-          ${tile('finanzen', 'Finanzen', `<b class="dv ${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</b><span class="small">${fin.last ? `Letzte Woche ${fin.last.net >= 0 ? '+' : '−'}${eur(Math.abs(fin.last.net))}` : 'noch keine Abrechnung'}</span><span class="muted small">${fin.sponsors.length}/${MAX_SPONSORS} Sponsoren · Ruf ${Math.round(fin.reputation)}</span>`)}
-        </div>
         ${this.scalePanel(w, e.known)}
-        <p class="muted small" style="margin-top:12px"><label><input type="checkbox" data-act="short" ${real.short ? 'checked' : ''}> Kurzformat: Legs und Sätze halbiert, damit ein Turnierabend machbar bleibt (die Gegner spielen weiter das volle Format).</label></p>
       </main>`;
   }
 
@@ -318,10 +390,10 @@ export class TrainingView {
         <header class="chead"><div><h1>Posteingang</h1><span class="muted">${esc(this.p.name)} · Woche ${this.c.week}</span></div><div class="actions">${this.tabs()}</div></header>
         <div class="cgrid">
           ${this.exhibitionPanel(blocked)}
-          <section class="panel wide"><h3>Sponsorenangebote</h3>
+          <section class="panel wide"><h3>Sponsorenangebote ${info(`Neue Angebote kommen etwa alle 8 Wochen, bessere mit höherem Ruf. Laufende Verträge (${fin.sponsors.length}/${MAX_SPONSORS}) siehst du unter Finanzen.`, 'Sponsoren')}</h3>
             ${this.notice ? `<p class="bad small">${esc(this.notice)}</p>` : ''}
-            <ul class="log">${offers || '<li class="muted">Aktuell keine Angebote. Neue kommen etwa alle 8 Wochen, bessere mit höherem Ruf.</li>'}${ended}</ul>
-            <p class="muted small">Laufende Verträge (${fin.sponsors.length}/${MAX_SPONSORS}) siehst du unter Finanzen.</p></section>
+            <ul class="log">${offers || '<li class="muted">Aktuell keine Angebote.</li>'}${ended}</ul>
+            </section>
           <section class="panel wide"><h3>Neuigkeiten aus der Welt</h3><ul class="log">${news || '<li class="muted">Noch nichts. Meldungen zu Titeln und Karriereenden erscheinen nach dem Wochenabschluss.</li>'}</ul></section>
         </div>
       </main>`;
@@ -356,10 +428,10 @@ export class TrainingView {
           <p>${esc(p.name)}: Ø <b>${fmt1(me)}</b> · Stärke-Rang <b>${sRank}</b> von ${others.length + 1} · Tourkarten-Grenze (Platz ${TOUR_CARDS} nach Stärke): Ø ${fmt1(cutoff)}${me >= cutoff ? ' <span class="up">→ stark genug für eine Tourkarte</span>' : ''}</p>
           ${this.standing(table)}
         </section>
-        <section class="panel wide"><h3>Order of Merit (Preisgeld der letzten 24 Monate)</h3>
+        <section class="panel wide"><h3>Order of Merit (24 Monate) ${info(`Graue Zeilen haben keine Tourkarte (${RANK_CARDS} Plätze über das Preisgeld, bis zu 64 weitere über die Q-School). Die Premier League zählt nicht.`, 'Order of Merit')}</h3>
           <div class="tablewrap"><table class="stats ranking"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Preisgeld</th></tr></thead><tbody>${rows}</tbody></table></div>
           <div class="actions"><button data-act="rows-40" ${this.rows === 40 ? 'disabled' : ''}>Top 40</button><button data-act="rows-128" ${this.rows === 128 ? 'disabled' : ''}>Tourkarten (128)</button><button data-act="rows-9999" ${this.rows === 9999 ? 'disabled' : ''}>Alle</button></div>
-          <p class="muted small">Graue Zeilen haben keine Tourkarte (${RANK_CARDS} Plätze über das Preisgeld, bis zu 64 weitere über die Q-School). Die Premier League zählt nicht.</p>
+          
         </section>
         <section class="panel wide"><h3>Rennen der Saison ${yearOf(w.week)} (Preisgeld seit Jahresbeginn)</h3>
           <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Preisgeld</th></tr></thead><tbody>${race || '<tr><td colspan="3" class="muted">Noch kein Preisgeld in dieser Saison.</td></tr>'}</tbody></table></div></section>`;
@@ -372,11 +444,11 @@ export class TrainingView {
       for (const x of (w.winners ?? []).filter((x) => x.e === sel.id)) counts.set(x.id, { name: x.n, n: (counts.get(x.id)?.n ?? 0) + 1 });
       const most = [...counts.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 5);
       body = `
-        <section class="panel wide"><h3>Turniersieger über die Jahre</h3>
+        <section class="panel wide"><h3>Turniersieger über die Jahre ${info(`Die Aufzeichnung der Sieger beginnt mit dieser Version; Turniere ab Profi-Stufe (Pro Open und höher) werden festgehalten. Amateur Open, Challenge Cup und Q-School nicht.`, 'Turniersieger')}</h3>
           <div class="chips">${chips}</div>
           <div class="tablewrap"><table class="stats"><thead><tr><th>Jahr</th><th>Woche</th><th>Sieger</th></tr></thead><tbody>${list.map((x) => `<tr class="${x.id === HUMAN_ID ? 'me' : ''}"><td>${x.year}</td><td>${x.week + 1}</td><td>${nameLink(x.id, x.name)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Noch keine Austragung seit Beginn der Aufzeichnung.</td></tr>'}</tbody></table></div>
           ${most.length ? `<p class="small"><b>Meiste Siege:</b> ${most.map(([id, v]) => `${nameLink(id, v.name)} (${v.n})`).join(', ')}</p>` : ''}
-          <p class="muted small">Die Aufzeichnung der Sieger beginnt mit dieser Version; Turniere ab Profi-Stufe (Pro Open und höher) werden festgehalten. Amateur Open, Challenge Cup und Q-School nicht.</p></section>`;
+          </section>`;
     } else if (this.wtab === 'players') {
       const sorts = { rank: 'Rang', ovr: 'Stärke', age: 'Alter', titles: 'Titel' };
       const key = { rank: (r) => r.rank, ovr: (r) => -overall(byId.get(r.id).ratings), age: (r) => byId.get(r.id).age, titles: (r) => -(titlesOf.get(r.id)?.titles ?? 0) }[this.wsort];
@@ -393,10 +465,10 @@ export class TrainingView {
         <p class="small muted">${Object.entries(pr.byEvent).map(([e, n]) => `${esc(EVENTS[e]?.name ?? e)} ${n}×`).join(' · ') || 'noch keine Titel'}</p>
         ${hh ? `<p class="small"><b>Du gegen ${esc(pr.player.name)}:</b> ${hh.won}–${hh.lost}, Legs ${hh.legsFor}:${hh.legsAgainst}</p>` : pr.player.human ? '' : '<p class="muted small">Noch nicht gegeneinander gespielt.</p>'}</section>` : '';
       body = `${prof}
-        <section class="panel wide"><h3>Spieler</h3>
+        <section class="panel wide"><h3>Spieler ${info(`Die ersten 50 nach der gewählten Sortierung. Namen anklicken für das Profil. Stärke Ø = Gesamtwert aus Scoring, Doppel, Konstanz, Mental. Von den KI-Spielern gibt es keine gespielten Averages, weil ihre Spiele ergebnisbasiert gerechnet werden.`, 'Spieler')}</h3>
           <div class="chips">${Object.entries(sorts).map(([id, l]) => `<button class="${this.wsort === id ? 'primary' : ''}" data-act="wsort-${id}">Nach ${l}</button>`).join('')}</div>
           <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Ø</th><th>Titel</th><th>Preisgeld 24 M.</th></tr></thead><tbody>${rows}</tbody></table></div>
-          <p class="muted small">Die ersten 50 nach der gewählten Sortierung. Namen anklicken für das Profil. Stärke Ø = Gesamtwert aus Scoring, Doppel, Konstanz, Mental. Von den KI-Spielern gibt es keine gespielten Averages, weil ihre Spiele ergebnisbasiert gerechnet werden.</p></section>`;
+          </section>`;
     } else {
       const fs = fieldStats(w);
       const earn = earnTable(w, 15).map((r, i) => `<tr><td>${i + 1}</td><td>${nameLink(r.id, r.name)}</td><td class="num">${eur(r.money)}</td></tr>`).join('');
@@ -443,10 +515,10 @@ export class TrainingView {
         <header class="chead"><div><h1>Finanzen</h1><span class="muted">${esc(this.p.name)} · Ruf ${Math.round(fin.reputation)}/100</span></div><div class="actions">${this.tabs()}</div></header>
         <div class="cgrid">
           <section class="panel wide">
-            <h3>Kasse: <span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span></h3>
+            <h3>Kasse: <span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span> ${info(`Fixkosten pro Woche: ${eur(weeklyCost(fin))} (Lebenshaltung ${eur(LIVING)}). Insgesamt gewonnen: Preisgeld ${eur(fin.totals.prize)}, Sponsoren ${eur(fin.totals.sponsor)}, Exhibitions ${eur(fin.totals.exhib ?? 0)}, Nebenjob ${eur(fin.totals.job)}; ausgegeben ${eur(fin.totals.spent)}.`, 'Finanzen')}</h3>
             ${fin.cash < 0 ? '<p class="bad">Pleite: kostenpflichtige Turniere sind gesperrt, bis die Kasse wieder im Plus ist. Nebenjob, günstige Turniere und Preisgeld bringen dich zurück.</p>' : ''}
-            <p class="muted small">Fixkosten pro Woche: ${eur(weeklyCost(fin))} (Lebenshaltung ${eur(LIVING)}). Insgesamt gewonnen: Preisgeld ${eur(fin.totals.prize)}, Sponsoren ${eur(fin.totals.sponsor)}, Exhibitions ${eur(fin.totals.exhib ?? 0)}, Nebenjob ${eur(fin.totals.job)}; ausgegeben ${eur(fin.totals.spent)}.</p>
-            ${last ? `<p class="small"><b>Letzte Woche:</b> ${last.net >= 0 ? '+' : '−'}${eur(Math.abs(last.net))}</p><ul class="log">${items}</ul>` : '<p class="muted small">Noch keine Abrechnung: sie läuft nach jeder gespielten Woche.</p>'}
+            
+            ${last ? `<p class="small"><b>Letzte Woche:</b> ${last.net >= 0 ? '+' : '−'}${eur(Math.abs(last.net))}</p><ul class="log">${items}</ul>` : '<p class="muted small">Noch keine Abrechnung.</p>'}
             ${last?.forcedJob ? '<p class="bad small">Die Kasse war leer: du arbeitest wieder nebenher.</p>' : ''}
             ${last?.ended?.length ? `<p class="bad small">Vertrag beendet: ${last.ended.map((e) => `${esc(e.name)} (${esc(e.why)})`).join(', ')}</p>` : ''}
           </section>
@@ -480,10 +552,10 @@ export class TrainingView {
         <div class="cgrid">
           ${this.statsPanel(matches)}
           ${this.seasonPanel(matches)}
-          ${`<section class="panel"><h3>Average (geschätzt)</h3>${avgChart}<p class="muted small">Linie: Schätzwert aus allen Würfen, neuere zählen mehr. ● Sieg, ○ Niederlage: Average im einzelnen Match.</p></section>
-          <section class="panel"><h3>Doppelquote (geschätzt)</h3>${dblChart}<p class="muted small">Treffer je Doppelversuch. Mit wenigen Versuchen schwankt der Wert stark.</p></section>`}
-          <section class="panel wide"><h3>Bilanz gegen Gegner</h3>
-            ${rows ? `<table class="stats"><thead><tr><th>Gegner</th><th>Duelle</th><th>S–N</th><th>Legs</th><th>Form</th></tr></thead><tbody>${rows}</tbody></table><p class="muted small">Rivale: ab ${3} Duellen. Form: die letzten fünf Duelle (S Sieg, N Niederlage), älteste links.</p>` : '<p class="muted small">Noch keine Duelle.</p>'}</section>
+          ${`<section class="panel"><h3>Average (geschätzt) ${info(`Linie: Schätzwert aus allen Würfen, neuere zählen mehr. ● Sieg, ○ Niederlage: Average im einzelnen Match.`, 'Average')}</h3>${avgChart}</section>
+          <section class="panel"><h3>Doppelquote (geschätzt) ${info(`Treffer je Doppelversuch. Mit wenigen Versuchen schwankt der Wert stark.`, 'Doppelquote')}</h3>${dblChart}</section>`}
+          <section class="panel wide"><h3>Bilanz gegen Gegner ${info(`Rivale: ab ${3} Duellen. Form: die letzten fünf Duelle (S Sieg, N Niederlage), älteste links.`, 'Bilanz')}</h3>
+            ${rows ? `<table class="stats"><thead><tr><th>Gegner</th><th>Duelle</th><th>S–N</th><th>Legs</th><th>Form</th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="muted small">Noch keine Duelle.</p>'}</section>
           <section class="panel wide"><h3>Letzte Matches</h3><ul class="log">${list || '<li class="muted">Noch keine.</li>'}</ul></section>
           ${titles.length ? `<section class="panel wide"><h3>Titel</h3><ul class="log">${titles.slice(-12).reverse().map((t) => `<li><span class="muted">W${t.week}</span> <b>${esc(t.name)}</b>${t.prize ? `, ${eur(t.prize)}` : ''}</li>`).join('')}</ul></section>` : ''}
         </div>
@@ -502,12 +574,13 @@ export class TrainingView {
     const pct = (v) => (v === null ? '–' : `${(v * 100).toFixed(1).replace('.', ',')} %`);
     const arrow = (v, scale = 1, unit = '') => (v === null || d === null ? '' : `<em class="${v >= 0 ? 'up' : 'bad'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v * scale).toFixed(1).replace('.', ',')}${unit} zum Zeitraum davor</em>`);
     const t = (label, value, sub = '') => `<div class="tile"><span>${label}</span><b>${value}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
-    const chips = (list, cur, prefix) => list.map((x) => `<button class="${x.id === cur ? 'primary' : ''}" data-act="${prefix}-${x.id}">${x.label}</button>`).join('');
+    const short = { '4w': '4 W', '13w': '3 M', season: 'Saison', '52w': 'Jahr', all: 'Alle', tour: 'Turniere', exhib: 'Exhib.', train: 'Training' };
+    const chips = (list, cur, prefix) => list.map((x) => `<button role="tab" aria-selected="${x.id === cur}" class="${x.id === cur ? 'on' : ''}" data-act="${prefix}-${x.id}">${short[x.id] ?? x.label}</button>`).join('');
     const note = a.withThrows < a.matches ? `${a.matches - a.withThrows} Match${a.matches - a.withThrows > 1 ? 'es' : ''} ohne gespeicherte Würfe` : '';
     const f3note = a.known && a.known < a.withThrows ? `aus ${a.known} von ${a.withThrows} Matches` : '';
-    return `<section class="panel wide"><h3>Meine Statistik</h3>
-      <div class="chips">${chips(PERIODS, this.period, 'period')}</div>
-      <div class="chips">${chips(KINDS, this.kind, 'kind')}</div>
+    return `<section class="panel wide"><h3>Meine Statistik ${info(`Die Werte kommen aus den eingetippten Aufnahmen deiner Matches (Turnier, Exhibition, Trainingsmatch), nicht aus Übungen. ${note}${a.matches && !a.known ? ' First 3/First 9 gibt es erst für Matches ab dieser Version.' : ''} Average = Punkte ÷ Darts × 3; First 3 = Mittel der ersten Aufnahme eines Legs, First 9 = Mittel der ersten drei Aufnahmen (Darts × 3).`, 'Meine Statistik')}</h3>
+      <div class="seg" role="tablist">${chips(PERIODS, this.period, 'period')}</div>
+      <div class="seg" role="tablist">${chips(KINDS, this.kind, 'kind')}</div>
       <div class="tiles">
         ${t('Matches', a.matches, `${a.won} Siege · ${a.lost} Niederlagen${a.winRate !== null ? ` · ${Math.round(a.winRate * 100)} %` : ''}`)}
         ${t('Average', n1(a.avg), arrow(d?.avg))}
@@ -520,7 +593,7 @@ export class TrainingView {
         ${t('Legs', `${a.legsFor}:${a.legsAgainst}`, a.legsFor + a.legsAgainst ? `${Math.round((a.legsFor / (a.legsFor + a.legsAgainst)) * 100)} % gewonnen` : '')}
       </div>
       ${sel.length ? '' : '<p class="muted small">In diesem Zeitraum gibt es keine Matches.</p>'}
-      <p class="muted small">Die Werte kommen aus den eingetippten Aufnahmen deiner Matches (Turnier, Exhibition, Trainingsmatch), nicht aus Übungen. ${note}${a.matches && !a.known ? ' First 3/First 9 gibt es erst für Matches ab dieser Version.' : ''} Average = Punkte ÷ Darts × 3; First 3 = Mittel der ersten Aufnahme eines Legs, First 9 = Mittel der ersten drei Aufnahmen (Darts × 3).</p></section>`;
+      </section>`;
   }
 
   seasonPanel(matches) {
@@ -540,44 +613,121 @@ export class TrainingView {
     return `<p>Weltrangliste: Platz <b>${me.rank}</b> (${eur(me.money)}) · ${me.tourCard ? `<span class="up">Tourkarte${me.rank > RANK_CARDS && until ? ` (Q-School, bis Woche ${until})` : ''}</span>` : 'keine Tourkarte'}${q ? ' · <span class="up">für die WM qualifiziert</span>' : ''}</p>`;
   }
 
+  /** Kalender: Monatsübersicht (wischen oder Pfeile), darunter die gewählte Woche. */
+  calendarState() {
+    const w = this.world;
+    const lo = monthOfWeek(0);
+    const hi = monthOfWeek(w.week + 100);
+    const cur = monthOfWeek(w.week);
+    if (this.calMonth === null) this.calMonth = cur;
+    this.calMonth = Math.min(hi, Math.max(lo, this.calMonth));
+    if (this.calSel === null) this.calSel = w.week;
+    return { lo, hi, cur };
+  }
+
+  calStep(dir) {
+    const { lo, hi } = this.calendarState();
+    const next = this.calMonth + dir;
+    if (next < lo || next > hi) return;
+    this.calMonth = next;
+    this.calRefresh(dir);
+  }
+
+  calRefresh(dir) {
+    const el = this.root.querySelector('.calwrap');
+    if (!el) return;
+    el.innerHTML = this.calHtml();
+    const g = el.querySelector('.mgrid');
+    if (g && dir) g.classList.add(dir > 0 ? 'in-right' : 'in-left');
+  }
+
+  /** Einträge einer Woche: Turniere mit Berechtigung (aus humanCalendar) oder, außerhalb des Planungsfensters, nur die Vorlagen. */
+  calEntry(week, cal) {
+    const w = this.world;
+    return cal.find((c) => c.week === week) ?? { week, events: weekEvents(week).map((id) => ({ id, ev: EVENTS[id], ok: false, reason: week < w.week ? '' : 'noch nicht planbar', entered: w.entries?.[week] === id })) };
+  }
+
+  calHtml() {
+    const w = this.world;
+    const { lo, hi, cur } = this.calendarState();
+    const cal = humanCalendar(w, 110);
+    const rows = monthRows(this.calMonth).map((r) => {
+      const days = r.days.map((d) => `<i class="${d.inMonth ? '' : 'out'}">${d.d}</i>`).join('');
+      if (r.week === null) return `<div class="wk none"><span class="kw"></span><span class="days">${days}</span></div>`;
+      const c = this.calEntry(r.week, cal);
+      const entered = c.events.find((e) => e.entered);
+      const top = entered ?? c.events[0];
+      const played = w.results.some((x) => x.week === r.week && x.human);
+      const past = r.week < w.week;
+      const label = top ? `${played ? '✓ ' : ''}${top.ev.short}${c.events.length > 1 && !entered ? ` +${c.events.length - 1}` : ''}` : '';
+      const cls = ['wk', r.week === w.week ? 'now' : '', r.week === this.calSel ? 'sel' : '', past ? 'past' : '', r.belongs ? '' : 'edge'].join(' ');
+      const mk = top ? `<span class="mk t${top.ev.tier} ${entered || played ? 'in' : ''}">${esc(label)}</span>` : '';
+      return `<button class="${cls}" data-act="calweek" data-week="${r.week}" aria-label="Woche ${r.week}"><span class="kw">${r.week}</span><span class="days">${days}</span>${mk}</button>`;
+    }).join('');
+    const nav = (dir, dis) => `<button class="mnav" data-act="cal-${dir}" ${dis ? 'disabled' : ''} aria-label="${dir === 'prev' ? 'Vorheriger Monat' : 'Nächster Monat'}"><i class="chev ${dir}"></i></button>`;
+    const head = `<div class="mhead">${nav('prev', this.calMonth <= lo)}<div class="mtitle"><b>${esc(monthLabel(this.calMonth))}</b>${this.calMonth !== cur ? '<button class="quiet" data-act="cal-today">Heute</button>' : '<span class="muted small">Saison ' + (Math.floor(w.week / 52) + 1) + '</span>'}</div>${nav('next', this.calMonth >= hi)}</div>`;
+    return `${head}<div class="dow"><span></span>${DOW.map((d) => `<i>${d}</i>`).join('')}</div><div class="mgrid">${rows}</div>${this.weekDetail(cal)}`;
+  }
+
+  weekDetail(cal) {
+    const w = this.world;
+    const week = this.calSel;
+    const c = this.calEntry(week, cal);
+    const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
+    const items = c.events.map((e) => {
+      const cost = eventCost(e.id);
+      const afford = canAfford(finOf(this.c), e.id);
+      const past = week < w.week;
+      const btn = past ? '' : e.entered
+        ? `<span class="up">✓ angemeldet</span> <button data-act="leave" data-week="${week}">Abmelden</button>`
+        : e.ok && afford ? `<button data-act="enter" data-week="${week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${e.ok ? `zu wenig Geld (kostet ${eur(cost)})` : esc(e.reason)}</span>`;
+      return `<li class="${e.ok || past ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${TIER_NAMES[e.ev.tier]}${cost ? ` · Kosten ${eur(cost)}` : ''}</span> ${info(`${e.ev.size} Plätze. Zugang: ${e.ev.entry}. Modus: ${describeFormat(e.ev)}.`, e.ev.name)}${btn ? `<br>${btn}` : ''}</li>`;
+    }).join('');
+    const res = w.results.filter((r) => r.week === week && (r.human || r.tier >= 2)).map((r) => `<li><b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ''}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
+    const tag = week === w.week ? 'diese Woche' : week < w.week ? 'vorbei' : `in ${week - w.week} Woche${week - w.week > 1 ? 'n' : ''}`;
+    return `<div class="wdetail"><div class="wd-head"><h3>Woche ${week} · ${esc(weekRange(week))}</h3><span class="wtag ${week === w.week ? 'now' : ''}">${tag}</span></div>
+      ${res ? `<ul class="log wres">${res}</ul>` : ''}
+      <ul class="log">${items || '<li class="muted">Kein Turnier.</li>'}</ul></div>`;
+  }
+
   renderCalendar() {
     const w = this.world;
     const table = rankTable(w.players, w.ledger, w.week, w.cards);
-    const cal = humanCalendar(w, 10);
     const p = this.p;
     const eur = (n) => `${Math.round(n).toLocaleString('de-DE')} £`;
-    const rows = cal.map((c) => {
-      const items = c.events.map((e) => {
-        const tier = TIER_NAMES[e.ev.tier];
-        const cost = eventCost(e.id);
-        const afford = canAfford(finOf(this.c), e.id);
-        const btn = e.entered
-          ? `<span class="up">✓ angemeldet</span> <button data-act="leave" data-week="${c.week}">Abmelden</button>`
-          : e.ok && afford ? `<button data-act="enter" data-week="${c.week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${e.ok ? `zu wenig Geld (kostet ${eur(cost)})` : esc(e.reason)}</span>`;
-        return `<li class="${e.ok ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${tier} · ${e.ev.size} Plätze · ${esc(e.ev.entry)}${cost ? ` · Kosten ${eur(cost)}` : ''}</span><br><span class="muted small">Modus: ${esc(describeFormat(e.ev))}</span><br>${btn}</li>`;
-      }).join('');
-      return `<tr><td class="nowrap">${c.week === w.week ? '<b>diese Woche</b>' : `Woche ${c.week}`}<br><span class="muted small">Jahr ${Math.floor(c.week / 52) + 1}, KW ${c.yearWeek + 1}</span></td><td><ul class="log">${items}</ul></td></tr>`;
-    }).join('');
     const results = [...w.results].reverse().filter((r) => r.human || r.tier >= 2).slice(0, 14).map((r) => `<li><span class="muted">W${r.week}</span> <b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ` (${r.survivors} ${r.id === 'qschool' ? 'Tourkarten' : 'Qualifizierte'})`}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
-          <div><h1>Turnierkalender</h1><span class="muted">${esc(p.name)} · Woche ${w.week}</span></div>
+          <div><h1>Kalender</h1><span class="muted">${esc(p.name)} · Woche ${w.week}</span></div>
           <div class="actions">${this.tabs()}</div>
         </header>
+        <section class="calwrap">${this.calHtml()}</section>
         <div class="cgrid">
           <section class="panel wide">
-            <h3>Dein Stand</h3>
+            <h3>Dein Stand ${info(`Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 und 28 jedes Jahres).`, 'Turnierkalender')}</h3>
             ${this.standing(table)}
-            <p class="muted small">Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 und 28 jedes Jahres).</p>
-          </section>
-          <section class="panel wide"><h3>Nächste Wochen</h3>
-            <table class="stats cal"><tbody>${rows}</tbody></table>
           </section>
           ${this.prizePanel()}
           <section class="panel wide"><h3>Letzte Ergebnisse</h3><ul class="log">${results || '<li class="muted">Noch keine Ergebnisse.</li>'}</ul></section>
         </div>
       </main>`;
+    // Wischen: horizontal über das Monatsgitter wechselt den Monat
+    const el = this.root.querySelector('.calwrap');
+    let x0 = null; let y0 = 0;
+    el.addEventListener('pointerdown', (e) => { x0 = e.clientX; y0 = e.clientY; });
+    const end = (e) => {
+      if (x0 === null) return;
+      const dx = e.clientX - x0; const dy = e.clientY - y0; x0 = null;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        this._swiped = true; setTimeout(() => { this._swiped = false; }, 350);
+        this.calStep(dx < 0 ? 1 : -1);
+      }
+    };
+    // pointerup am Fenster, damit auch Wischen über den Rand hinaus zählt
+    const up = (e) => { if (!el.isConnected) { window.removeEventListener('pointerup', up); return; } end(e); };
+    window.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', () => { x0 = null; });
   }
 
   persist() { this.onSave(this.c); }
