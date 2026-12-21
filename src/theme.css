@@ -447,3 +447,5 @@ button.big { min-height: 52px; }
 .segpad [data-s="back"] { grid-column: span 2; }
 .actions.modes { display: grid; grid-template-columns: repeat(4, 1fr); }
 .actions.modes button { width: 100%; min-width: 0; }
+/* Scheibe zum Antippen: volle Breite */
+.real .small-board { width: calc(100% + 24px); max-width: 560px; margin: 0 -12px; justify-self: center; }

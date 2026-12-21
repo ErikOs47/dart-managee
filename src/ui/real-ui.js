@@ -3,7 +3,7 @@
 import { RealMatch } from '../core/reallife.js';
 import { checkoutRoute } from '../core/checkout.js';
 import { hitAt, makeHit } from '../core/board.js';
-import { boardSvg, toBoard, VIEW } from './board-svg.js';
+import { boardSvg, toBoard, toDisplay, fromDisplay } from './board-svg.js';
 import { CameraController } from './camera-ui.js';
 import { keepAwake } from './wakelock.js';
 import { esc, fmt1, info } from './dom.js';
@@ -332,16 +332,18 @@ export class RealMatchView {
     for (const d of this.m.turn.darts) {
       if (!d.x && !d.y && d.hit.label === 'MISS') continue;
       const c = document.createElementNS(ns, 'circle');
-      c.setAttribute('cx', d.x); c.setAttribute('cy', d.y); c.setAttribute('r', 3.5); c.setAttribute('fill', '#4cc9f0'); c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 1);
+      const q0 = toDisplay(d);
+      c.setAttribute('cx', q0.x); c.setAttribute('cy', q0.y); c.setAttribute('r', 3.5); c.setAttribute('fill', '#4cc9f0'); c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', 1);
       layer.appendChild(c);
     }
     // Der Dart liegt exakt am Berührpunkt (kein Versatz); gewertet wird beim Loslassen, bis dahin kann man ziehen.
     const label = this.root.querySelector('#pick');
     const aimLayer = svg.querySelector('#layer-aim');
-    const point = (e) => toBoard(svg, e);
+    const point = (e) => fromDisplay(toBoard(svg, e)); // echte mm für Wertung und Statistik
     const show = (p) => {
       const h = hitAt(p.x, p.y);
-      aimLayer.innerHTML = `<circle cx="${p.x}" cy="${p.y}" r="3.2" fill="none" stroke="#f9c74f" stroke-width="1.6"/><path d="M${p.x - 9} ${p.y}H${p.x + 9}M${p.x} ${p.y - 9}V${p.y + 9}" stroke="#f9c74f" stroke-width="1.2"/>`;
+      const q = toDisplay(p);
+      aimLayer.innerHTML = `<circle cx="${q.x}" cy="${q.y}" r="3.2" fill="none" stroke="#f9c74f" stroke-width="1.6"/><path d="M${q.x - 9} ${q.y}H${q.x + 9}M${q.x} ${q.y - 9}V${q.y + 9}" stroke="#f9c74f" stroke-width="1.2"/>`;
       if (label) label.textContent = h.label === 'MISS' ? 'Fehlwurf' : `${h.label} · ${h.score}`;
     };
     let active = null;
