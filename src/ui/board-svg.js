@@ -25,31 +25,60 @@ export const toDisplay = (p) => scalePt(p, D);
 /** Darstellung → echte Scheibenkoordinaten (mm). */
 export const fromDisplay = (p) => scalePt(p, (d) => lerp(d, DR, RR));
 
+// Farben mit Licht von oben links: je Fläche ein Verlauf über die ganze Scheibe (userSpaceOnUse), dazu Glanz und Randschatten
+const FILLS = { dark: ['#34383f', '#1a1d22', '#0c0e11'], light: ['#fff6da', '#eadcb0', '#b9a673'], red: ['#ff5a7d', '#e3244c', '#8d0f2b'], green: ['#3df0a0', '#0fae66', '#04603a'] };
+const grads = Object.entries(FILLS).map(([k, [c1, c2, c3]]) => `<radialGradient id="g-${k}" gradientUnits="userSpaceOnUse" cx="-70" cy="-90" r="330"><stop offset="0" stop-color="${c1}"/><stop offset=".5" stop-color="${c2}"/><stop offset="1" stop-color="${c3}"/></radialGradient>`).join('');
+const DEFS = `<defs>${grads}
+  <linearGradient id="g-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5c636e"/><stop offset=".35" stop-color="#1c1f25"/><stop offset=".7" stop-color="#0a0b0e"/><stop offset="1" stop-color="#3a3f48"/></linearGradient>
+  <radialGradient id="g-face" cx=".4" cy=".34" r=".75"><stop offset="0" stop-color="#23262d"/><stop offset="1" stop-color="#08090b"/></radialGradient>
+  <radialGradient id="g-gloss" gradientUnits="userSpaceOnUse" cx="-66" cy="-96" r="190"><stop offset="0" stop-color="#fff" stop-opacity=".26"/><stop offset=".55" stop-color="#fff" stop-opacity=".05"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <radialGradient id="g-edge" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="188"><stop offset=".8" stop-opacity="0"/><stop offset="1" stop-opacity=".45"/></radialGradient>
+  <linearGradient id="g-barrel" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f7f9fc"/><stop offset=".45" stop-color="#9aa4b2"/><stop offset="1" stop-color="#454c57"/></linearGradient>
+  <linearGradient id="g-flight" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9ffd0"/><stop offset=".5" stop-color="#2dff8a"/><stop offset="1" stop-color="#078a45"/></linearGradient>
+</defs>`;
+
 export function boardSvg() {
-  const parts = [];
-  parts.push(`<circle r="${VIEW}" fill="#0a0912"/>`);
+  const parts = [`<circle r="${VIEW - 1}" fill="url(#g-rim)"/><circle r="${VIEW - 5}" fill="url(#g-face)"/>`];
   SEGMENTS.forEach((n, i) => {
     const a1 = i * 18 - 9, a2 = i * 18 + 9, dark = i % 2 === 0;
-    const single = dark ? '#15131f' : '#f1e9cf';
-    const ring = dark ? '#ec2b4f' : '#10b569';
+    const single = `url(#g-${dark ? 'dark' : 'light'})`;
+    const ring = `url(#g-${dark ? 'red' : 'green'})`;
     parts.push(`<path d="${sector(D(R.outerBull), D(R.tripleIn), a1, a2)}" fill="${single}"/>`);
     parts.push(`<path d="${sector(D(R.tripleIn), D(R.tripleOut), a1, a2)}" fill="${ring}"/>`);
     parts.push(`<path d="${sector(D(R.tripleOut), D(R.doubleIn), a1, a2)}" fill="${single}"/>`);
     parts.push(`<path d="${sector(D(R.doubleIn), D(R.doubleOut), a1, a2)}" fill="${ring}"/>`);
-    const [tx, ty] = pt(196, i * 18);
+    const [tx, ty] = pt(193, i * 18);
     parts.push(`<text x="${tx}" y="${ty}" class="bnum" text-anchor="middle" dominant-baseline="central">${n}</text>`);
   });
-  // Drahtgitter
+  parts.push(`<circle r="${D(R.doubleOut)}" fill="url(#g-edge)"/>`);
+  // Drähte: Schatten nach unten rechts, darüber der helle Draht
   const wires = [];
-  for (const r of [R.outerBull, R.tripleIn, R.tripleOut, R.doubleIn, R.doubleOut]) wires.push(`<circle r="${D(r)}" fill="none" stroke="#9aa3ad" stroke-width="0.7"/>`);
-  for (let i = 0; i < 20; i++) { const [x1, y1] = pt(D(R.outerBull), i * 18 + 9), [x2, y2] = pt(D(R.doubleOut), i * 18 + 9); wires.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#9aa3ad" stroke-width="0.6"/>`); }
-  parts.push(...wires);
-  parts.push(`<circle r="${D(R.outerBull)}" fill="#10b569" stroke="#9aa3ad" stroke-width="0.7"/>`);
-  parts.push(`<circle r="${D(R.bull)}" fill="#ec2b4f" stroke="#9aa3ad" stroke-width="0.7"/>`);
-  return `<svg id="board" viewBox="${-VIEW} ${-VIEW} ${VIEW * 2} ${VIEW * 2}" role="img" aria-label="Dartscheibe – klicke, um dein Ziel zu wählen">
-    ${parts.join('')}
-    <g id="layer-prev"></g><g id="layer-aim"></g><g id="layer-darts"></g>
+  for (const r of [R.outerBull, R.tripleIn, R.tripleOut, R.doubleIn, R.doubleOut]) wires.push(`<circle r="${D(r)}"/>`);
+  for (let i = 0; i < 20; i++) { const [x1, y1] = pt(D(R.outerBull), i * 18 + 9), [x2, y2] = pt(D(R.doubleOut), i * 18 + 9); wires.push(`<path d="M${x1} ${y1}L${x2} ${y2}"/>`); }
+  const net = (extra) => `<g fill="none" ${extra}>${wires.join('')}</g>`;
+  parts.push(net('stroke="#000" stroke-opacity=".55" stroke-width="1.3" transform="translate(.9 1.2)"'), net('stroke="#d3dae4" stroke-width=".8"'));
+  parts.push(`<circle r="${D(R.outerBull) + 1}" cx=".9" cy="1.2" fill="#000" fill-opacity=".45"/><circle r="${D(R.outerBull)}" fill="url(#g-green)" stroke="#d3dae4" stroke-width=".9"/>`);
+  parts.push(`<circle r="${D(R.bull)}" fill="url(#g-red)" stroke="#d3dae4" stroke-width=".9"/>`);
+  parts.push(`<circle r="${D(R.doubleOut)}" fill="url(#g-gloss)"/>`);
+  return `<svg id="board" viewBox="${-VIEW} ${-VIEW} ${VIEW * 2} ${VIEW * 2}" role="img" aria-label="Dartscheibe: Tippe dorthin, wo dein Dart steckt">
+    ${DEFS}${parts.join('')}
+    <g id="layer-darts"></g><g id="layer-aim"></g>
   </svg>`;
+}
+
+/** Steckender Dart: die Spitze sitzt genau auf dem Punkt (Darstellungskoordinaten), Schaft und Flight ragen nach unten rechts. */
+export function dartSvg({ x, y }, fresh = false) {
+  return `<g transform="translate(${x.toFixed(2)} ${y.toFixed(2)})"><g class="stuck ${fresh ? 'fresh' : ''}">
+    <path d="M1 1L22 40" stroke="#000" stroke-opacity=".38" stroke-width="5" stroke-linecap="round" transform="translate(5 1)"/>
+    <g transform="rotate(-24)">
+      <path d="M0 0V9" stroke="#eef2f7" stroke-width="1.5" stroke-linecap="round"/>
+      <rect x="-2.6" y="8" width="5.2" height="15" rx="2.2" fill="url(#g-barrel)"/>
+      <path d="M-2.6 12h5.2M-2.6 15h5.2M-2.6 18h5.2" stroke="#2a2f37" stroke-opacity=".6" stroke-width=".8"/>
+      <path d="M0 23V31" stroke="#11141a" stroke-width="2.4"/>
+      <path d="M0 28L-8 35V44L0 41L8 44V35Z" fill="url(#g-flight)" stroke="#04351c" stroke-width=".7" stroke-linejoin="round"/>
+      <path d="M0 28V41" stroke="#04351c" stroke-width=".9"/>
+    </g>
+    <circle r="2.1" fill="#fff" stroke="#000" stroke-opacity=".6" stroke-width=".7"/></g></g>`;
 }
 
 /** Bildschirmposition → Scheibenkoordinaten (mm). */

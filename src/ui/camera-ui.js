@@ -41,12 +41,15 @@ export class CameraController {
   async start() {
     this.error = '';
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+      if (!this.root) { stream.getTracks().forEach((t) => t.stop()); return; } // Ansicht inzwischen verlassen
+      this.stream = stream;
       this.video.srcObject = this.stream;
       await this.video.play();
+      for (let i = 0; i < 20 && !this.video.videoWidth; i++) await new Promise((r) => { setTimeout(r, 100); }); // erstes Bild abwarten
       const saved = load(CAL_KEY, null);
-      this.mode = saved ? 'running' : 'calibrating';
-      if (saved) this.useCalibration(saved.pts, saved.w, saved.h);
+      this.mode = saved?.pts?.length === 4 ? 'running' : 'calibrating';
+      if (saved?.pts?.length === 4) this.useCalibration(saved.pts, saved.w, saved.h);
       else this.beginCalibration();
       this.loop();
     } catch (e) {
@@ -178,7 +181,7 @@ export class CameraController {
     this.draw();
   }
 
-  detach() { this.root = null; }
+  detach() { this.stop(); this.root = null; }
 
   draw() {
     const el = this.root;
