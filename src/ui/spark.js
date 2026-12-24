@@ -1,6 +1,7 @@
 // Kleine Diagramme für den Fortschritt: Sparkline (Karte) und Verlaufsdiagramm (Detailseite). Farbe über CSS (--c).
 import { esc } from './dom.js';
 import { formatMetric } from '../core/progress.js';
+import { weekTag } from '../core/gamecal.js';
 
 /** Sparkline: Linie (Verhältnisse) oder Balken (Summen), ohne Achsen. */
 export function spark(points, kind) {
@@ -41,12 +42,12 @@ export function trend(points, metric, title) {
   let body;
   if (metric.kind === 'bar') {
     const bw = Math.max(4, Math.min(18, (W - P.l - P.r) / Math.max(points.length, 1) - 3));
-    body = points.map((p) => `<rect x="${(X(p.week) - bw / 2).toFixed(1)}" y="${Y(p.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(lo) - Y(p.v)).toFixed(1)}" rx="2" class="tr-bar"><title>Woche ${p.week}: ${esc(f(p.v))}</title></rect>`).join('');
+    body = points.map((p) => `<rect x="${(X(p.week) - bw / 2).toFixed(1)}" y="${Y(p.v).toFixed(1)}" width="${bw.toFixed(1)}" height="${(Y(lo) - Y(p.v)).toFixed(1)}" rx="2" class="tr-bar"><title>${weekTag(p.week)}: ${esc(f(p.v))}</title></rect>`).join('');
   } else {
     const d = points.map((p) => `${X(p.week).toFixed(1)},${Y(p.v).toFixed(1)}`).join(' ');
     const last = points.at(-1);
-    body = `${points.length > 1 ? `<polyline points="${d}" class="tr-line"/>` : ''}${points.map((p) => `<circle cx="${X(p.week).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="3.2" class="tr-dot"><title>Woche ${p.week}: ${esc(f(p.v))}</title></circle>`).join('')}<circle cx="${X(last.week).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="5" class="tr-last"/>`;
+    body = `${points.length > 1 ? `<polyline points="${d}" class="tr-line"/>` : ''}${points.map((p) => `<circle cx="${X(p.week).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="3.2" class="tr-dot"><title>${weekTag(p.week)}: ${esc(f(p.v))}</title></circle>`).join('')}<circle cx="${X(last.week).toFixed(1)}" cy="${Y(last.v).toFixed(1)}" r="5" class="tr-last"/>`;
   }
-  const axis = `<text x="${P.l}" y="${H - 7}" class="tr-ax">W${x0}</text><text x="${W - P.r}" y="${H - 7}" text-anchor="end" class="tr-ax">W${x1}</text>`;
+  const axis = `<text x="${P.l}" y="${H - 7}" class="tr-ax">${weekTag(x0)}</text>${x1 === x0 ? '' : `<text x="${W - P.r}" y="${H - 7}" text-anchor="end" class="tr-ax">${weekTag(x1)}</text>`}`;
   return `<svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(title)}"><title>${esc(title)}</title>${grid}${body}${axis}</svg>`;
 }

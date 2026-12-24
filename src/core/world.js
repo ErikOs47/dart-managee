@@ -80,13 +80,16 @@ function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55, s
 
 const hashSeed = (seed, week, k) => (seed ^ Math.imul(week + 4096, 0x9e3779b1) ^ Math.imul(k + 1, 0x85ebca6b)) >>> 0;
 
-/** Neue Welt mit `size` KI-Spielern; 104 Wochen Vorgeschichte (Kalender ohne Entwicklung) füllen die Rangliste. */
-export function createWorld({ seed = 1, size = 480 } = {}) {
+/**
+ * Neue Welt mit `size` KI-Spielern; 104 Wochen Vorgeschichte (Kalender ohne Entwicklung) füllen die Rangliste.
+ * week: Startwoche; > 0, wenn eine laufende Karriere eine neue Welt braucht (z. B. Import aus einer alten Version).
+ */
+export function createWorld({ seed = 1, size = 480, week = 0 } = {}) {
   const rng = createRng(seed);
-  let world = { v: WORLD_VERSION, seed, size, week: 0, nextId: 1, players: [], retired: [], ledger: [], news: [], history: [], results: [], cards: {}, qualified: [], entries: {}, session: null };
+  let world = { v: WORLD_VERSION, seed, size, week, nextId: 1, players: [], retired: [], ledger: [], news: [], history: [], results: [], cards: {}, qualified: [], entries: {}, session: null };
   const names = new Set();
   for (let i = 0; i < size; i++) world.players.push(makeWorldPlayer(world, rng, names, { age: sampleAge(rng), survivor: true }));
-  for (let w = -RANKING_WEEKS; w < 0; w++) {
+  for (let w = week - RANKING_WEEKS; w < week; w++) {
     const run = runEvents(world, w, world.players);
     world = settle(world, w, world.players, run.done, { quiet: true }).world;
   }

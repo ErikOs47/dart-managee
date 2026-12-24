@@ -7,6 +7,11 @@ const DAY = 86400000;
 export const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 export const DOW = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
+/** Anzeige der Spielwoche: 1–52 innerhalb der Saison (intern zählt das Spiel ab 0 durch). */
+export const weekNo = (week) => (((week % YEAR) + YEAR) % YEAR) + 1;
+/** Kurzform für Listen und Achsen: „W5“, ab der zweiten Saison mit Saison: „S2·W5“. */
+export const weekTag = (week) => (week < YEAR ? `W${weekNo(week)}` : `S${Math.floor(week / YEAR) + 1}·W${weekNo(week)}`);
+
 const utc = (y, m, d) => Date.UTC(y, m, d);
 const dowMon = (ms) => (new Date(ms).getUTCDay() + 6) % 7; // 0 = Montag
 

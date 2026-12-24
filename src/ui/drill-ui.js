@@ -1,7 +1,8 @@
 // Bildschirm für die Trainingsspiele (Logik in core/drills.js). Der Zustand wird nach jeder Eingabe gespeichert,
-// damit ein Neuladen die Übung nicht verliert.
-import { esc, info } from './dom.js';
+// damit ein Neuladen die Übung nicht verliert. Eingabe nur über Tasten, nie über die Bildschirmtastatur.
+import { ask, buzz, esc, info } from './dom.js';
 import { specFor, drillAdd, drillUndo, drillDone, drillPrompt, drillSummary, drillInput } from '../core/drills.js';
+import { keepAwake } from './wakelock.js';
 
 export const DRILL_SAVE_KEY = 'darts:drill';
 
@@ -13,52 +14,98 @@ export class DrillView {
     this.onFinish = onFinish;
     this.onExit = onExit;
     this.error = '';
+    this.resetEntry();
     this.onClick = (e) => this.handle(e);
+    this.onKey = (e) => this.key(e);
     root.addEventListener('click', this.onClick);
+    window.addEventListener('keydown', this.onKey);
+    keepAwake(true);
     this.render();
   }
 
+  resetEntry() { this.tot = ''; this.fd = null; this.fdt = 0; this.sh = { s: 0, d: 0, t: 0 }; }
   save() { try { localStorage.setItem(DRILL_SAVE_KEY, JSON.stringify(this.st)); } catch { /* voll */ } }
   clear() { try { localStorage.removeItem(DRILL_SAVE_KEY); } catch { /* gesperrt */ } }
-  val(sel) { return this.root.querySelector(sel); }
+
+  add(value) {
+    try {
+      this.st = drillAdd(this.st, value);
+      this.error = '';
+      this.resetEntry();
+      this.save();
+    } catch (err) { this.error = err.message; }
+    this.render();
+  }
+
+  pad(k) {
+    const { max } = specFor(this.st).range(this.st.entries);
+    if (k === 'back') this.tot = this.tot.slice(0, -1);
+    else {
+      const next = this.tot === '0' ? k : this.tot + k;
+      this.tot = Number(next) > max ? k : next;
+    }
+    this.error = '';
+    this.render();
+  }
+
+  // Tastatur am Rechner: Ziffern, Rücktaste, Eingabetaste
+  key(e) {
+    if (document.querySelector('.infopop') || drillDone(this.st) || drillInput(this.st) !== 'number') return;
+    if (/^\d$/.test(e.key)) this.pad(e.key);
+    else if (e.key === 'Backspace') this.pad('back');
+    else if (e.key === 'Enter' && this.tot !== '') { e.preventDefault(); this.add(Number(this.tot)); }
+  }
+
+  async discard() {
+    if (this.st.entries.length && await ask('Übung verwerfen?', 'Die Eingaben dieser Übung gehen verloren.', { ok: 'Verwerfen', danger: true }) !== 'ok') return;
+    this.clear();
+    this.onExit();
+  }
 
   handle(e) {
     const b = e.target.closest('[data-d]');
     if (!b) return;
     const a = b.dataset.d;
-    this.error = '';
-    try {
-      if (a === 'exit') { this.clear(); this.onExit(); return; }
-      if (a === 'finish') { this.onFinish(this.st); this.clear(); return; }
-      if (a === 'undo') this.st = drillUndo(this.st);
-      else if (a === 'opt') this.st = drillAdd(this.st, Number(b.dataset.v));
-      else if (a === 'num') this.st = drillAdd(this.st, Number(this.val('#v').value));
-      else if (a === 'fin') this.st = drillAdd(this.st, { d: Number(this.val('#fd').value), dt: Number(this.val('#fdt').value) });
-      else if (a === 'sh') this.st = drillAdd(this.st, { s: Number(this.val('#ss').value), d: Number(this.val('#sd').value), t: Number(this.val('#st').value) });
-      this.save();
-    } catch (err) { this.error = err.message; }
-    this.render();
+    if (a === 'pause') this.onExit();
+    else if (a === 'exit') this.discard();
+    else if (a === 'finish') { this.clear(); this.onFinish(this.st); } // erst löschen: nie doppelt buchen
+    else if (a === 'undo') { this.st = drillUndo(this.st); this.error = ''; this.resetEntry(); this.save(); this.render(); }
+    else if (a === 'opt') { buzz(12); this.add(Number(b.dataset.v)); }
+    else if (a === 'pad') this.pad(b.dataset.k);
+    else if (a === 'num') this.add(Number(this.tot));
+    else if (a === 'fd') { this.fd = Number(b.dataset.v); this.fdt = this.fd > 0 ? Math.min(Math.max(1, this.fdt), this.fd) : 0; this.error = ''; this.render(); }
+    else if (a === 'fdt') { this.fdt = Number(b.dataset.v); this.render(); }
+    else if (a === 'fin') this.add({ d: this.fd, dt: this.fdt });
+    else if (a === 'shn') { this.sh = { ...this.sh, [b.dataset.k]: Number(b.dataset.v) }; this.render(); }
+    else if (a === 'sh') this.add({ ...this.sh });
   }
 
   inputHtml() {
     const st = this.st;
     const sp = specFor(st);
     const kind = drillInput(st);
-    const opts = (max, lab = (i) => i) => Array.from({ length: max + 1 }, (_, i) => `<option value="${i}">${lab(i)}</option>`).join('');
+    const go = (act, ok) => `<button class="primary big" data-d="${act}" ${ok ? '' : 'disabled'}>Weiter ✓</button>`;
     if (kind === 'number') {
       const r = sp.range(st.entries);
-      return `<input id="v" type="number" min="${r.min}" max="${r.max}" inputmode="numeric" placeholder="${r.min} bis ${r.max}" autofocus><button class="primary" data-d="num">Eintragen</button>`;
+      const keys = (r.max < 10 ? Array.from({ length: r.max + 1 }, (_, i) => String(i)) : ['7', '8', '9', '4', '5', '6', '1', '2', '3']).map((k) => `<button data-d="pad" data-k="${k}">${k}</button>`).join('');
+      const zero = r.max < 10 ? '' : '<button data-d="pad" data-k="0">0</button><span></span>';
+      return `<div class="tdisp"><small>${r.min} bis ${r.max}</small><b>${this.tot === '' ? '–' : this.tot}</b></div>
+        <div class="keypad ${r.max < 10 ? 'few' : ''}">${keys}<button class="ghost" data-d="pad" data-k="back" aria-label="Löschen">⌫</button>${zero}</div>${go('num', this.tot !== '')}`;
     }
     if (kind === 'buttons') {
       const o = sp.options(st.entries, st.params);
-      return `<div class="hitbtns" style="grid-template-columns:repeat(${o.length},1fr)">${o.map((x) => `<button data-d="opt" data-v="${x.v}">${esc(x.label)}</button>`).join('')}</div>`;
+      return `<div class="hitbtns" style="grid-template-columns:repeat(${o.length},1fr)">${o.map((x) => `<button class="${o.length === 2 ? (x.v ? 'hit' : 'nohit') : ''}" data-d="opt" data-v="${x.v}">${esc(x.label)}</button>`).join('')}</div>`;
     }
     if (kind === 'finish') {
-      return `<label class="small">Ergebnis<select id="fd"><option value="0">Nicht geschafft</option>${Array.from({ length: sp.maxDarts }, (_, i) => `<option value="${i + 1}">Geschafft mit ${i + 1} Dart${i ? 's' : ''}</option>`).join('')}</select></label>
-        <label class="small">Darts auf ein Doppel (inkl. Abschlussdart)<select id="fdt">${opts(sp.maxDarts)}</select></label>
-        <button class="primary" data-d="fin">Eintragen</button>`;
+      const n = sp.maxDarts;
+      const maxT = this.fd > 0 ? this.fd : n;
+      const key = (act, v, label, on, dis = false) => `<button class="${on ? 'primary' : ''}" data-d="${act}" data-v="${v}" aria-pressed="${on}" ${dis ? 'disabled' : ''}>${label}</button>`;
+      return `<span class="eyebrow">Geschafft mit</span><div class="numgrid">${key('fd', 0, '✗ Nein', this.fd === 0)}${Array.from({ length: n }, (_, i) => key('fd', i + 1, i + 1, this.fd === i + 1)).join('')}</div>
+        <span class="eyebrow">Darts auf Doppel ${info('Alle Darts, die auf ein Doppel gingen, auch Fehlversuche und der Abschlussdart.', 'Darts auf Doppel')}</span>
+        <div class="numgrid">${Array.from({ length: n + 1 }, (_, i) => key('fdt', i, i, this.fd !== null && this.fdt === i, this.fd === null || i > maxT || (this.fd > 0 && i === 0))).join('')}</div>${go('fin', this.fd !== null)}`;
     }
-    return `<div class="slots"><label>Singles<select id="ss">${opts(3)}</select></label><label>Doubles<select id="sd">${opts(3)}</select></label><label>Triples<select id="st">${opts(3)}</select></label></div><button class="primary" data-d="sh">Eintragen</button>`;
+    const left = 3 - this.sh.s - this.sh.d - this.sh.t;
+    return `<div class="shang">${[['s', 'Single'], ['d', 'Double'], ['t', 'Triple']].map(([k, l]) => `<span>${l}</span>${[0, 1, 2, 3].map((v) => `<button class="${this.sh[k] === v ? 'primary' : ''}" data-d="shn" data-k="${k}" data-v="${v}" aria-pressed="${this.sh[k] === v}" ${v > this.sh[k] + left ? 'disabled' : ''}>${v}</button>`).join('')}`).join('')}</div>${go('sh', true)}`;
   }
 
   render() {
@@ -68,20 +115,28 @@ export class DrillView {
     const p = drillPrompt(st);
     const s = drillSummary(st);
     const n = st.entries.length;
+    const steps = ['atc', 'rtw'].includes(st.id) ? st.entries.reduce((a, b) => a + b, 0) : n;
+    const part = done ? 100 : Math.min(100, Math.round((steps / sp.total(st.params)) * 100));
     this.root.innerHTML = `<main class="drill">
-      <h2>${esc(sp.name)} ${info(sp.desc, sp.name)}</h2>
-      <div class="big">${done ? 'Fertig' : esc(p.title)}</div>
-      ${done ? '' : `<p class="small">${esc(p.hint)}</p>`}
-      <div><b>${esc(s.main)}</b> · ${esc(s.sub)}</div>
+      <header class="chead"><div><h1>${esc(sp.name)} ${info(sp.desc, sp.name)}</h1></div><div class="actions"><button data-d="pause">${n && !done ? 'Pausieren' : 'Zurück'}</button></div></header>
+      <div class="goal"><b class="big">${done ? 'Fertig' : esc(p.title)}</b>${done ? '' : `<span>${esc(p.hint)}</span>`}<div class="track"><i style="width:${part}%"></i></div></div>
+      <div class="dres"><b>${esc(s.main)}</b><span>${esc(s.sub)}</span></div>
       ${done ? '' : this.inputHtml()}
-      ${s.log ? `<div class="muted small">${esc(s.log)}</div>` : ''}
       ${this.error ? `<p class="bad small">${esc(this.error)}</p>` : ''}
-      <div class="actions">
-        <button data-d="undo" ${n ? '' : 'disabled'}>Letzte zurück</button>
-        <button class="primary" data-d="finish" ${n ? '' : 'disabled'}>${done ? 'Speichern' : 'Beenden und speichern'}</button>
-        <button class="ghost" data-d="exit">Abbrechen</button>
-      </div></main>`;
+      <div class="actions dacts">
+        <button data-d="undo" ${n ? '' : 'disabled'}>↶ Rückgängig</button>
+        <button class="${done ? 'primary' : ''}" data-d="finish" ${n ? '' : 'disabled'}>${done ? 'Speichern' : 'Beenden und speichern'}</button>
+        ${n ? '<button class="ghost" data-d="exit">Verwerfen</button>' : ''}
+      </div>
+      ${s.log ? `<div class="muted small dlog">${esc(s.log)}</div>` : ''}</main>`;
+    this.root.classList.add('still'); // Auftritt nur beim ersten Bild
   }
 
-  destroy() { this.root.removeEventListener('click', this.onClick); this.root.innerHTML = ''; }
+  destroy() {
+    keepAwake(false);
+    window.removeEventListener('keydown', this.onKey);
+    this.root.removeEventListener('click', this.onClick);
+    this.root.classList.remove('still');
+    this.root.innerHTML = '';
+  }
 }

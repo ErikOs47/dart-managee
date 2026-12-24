@@ -129,7 +129,7 @@ export function exportSlot(store, id) {
   if (!slot) throw new Error('Spielstand nicht gefunden');
   const raw = idx.active === id ? readActive(store) : parse(store.getItem(blobKey(id)));
   if (!raw?.career) throw new Error('Spielstand ist leer');
-  const data = { career: parse(raw.career), world: parse(raw.world), real: parse(raw.real) };
+  const data = { career: parse(raw.career), world: parse(raw.world), real: parse(raw.real), drill: parse(raw.drill) };
   return JSON.stringify({ app: EXPORT_APP, format: EXPORT_FORMAT, name: slot.name, exportedAt: new Date().toISOString(), data });
 }
 
@@ -149,7 +149,7 @@ export function importSlot(store, text, { worldVersion } = {}) {
   if (world && worldVersion !== undefined && world.v !== worldVersion) { world = null; droppedWorld = true; }
   const idx = syncActive(store);
   const id = newId();
-  const blob = { career: JSON.stringify(c), world: world ? JSON.stringify(world) : null, real: doc.data.real ? JSON.stringify(doc.data.real) : null };
+  const blob = { career: JSON.stringify(c), world: world ? JSON.stringify(world) : null, real: doc.data.real ? JSON.stringify(doc.data.real) : null, drill: doc.data.drill ? JSON.stringify(doc.data.drill) : null };
   write(store, blobKey(id), JSON.stringify(blob));
   idx.slots.push({ id, name: String(doc.name ?? c.player.name).slice(0, 40), created: Date.now(), updated: Date.now(), summary: summarize(c) });
   writeIndex(store, idx);
