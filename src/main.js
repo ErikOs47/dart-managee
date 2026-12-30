@@ -15,12 +15,14 @@ import { makeMatchRecord, recordMatch } from './core/history.js';
 import { listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, importSlot } from './core/saves.js';
 import { RealMatch, createRealCareer, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS, CAREER_VERSION } from './core/reallife.js';
 import { RealMatchView, REAL_SAVE_KEY, formatText } from './ui/real-ui.js';
+import { installSound } from './ui/sound.js';
 import { DrillView, DRILL_SAVE_KEY } from './ui/drill-ui.js';
 import { startDrill as newDrill, drillSession, CATALOG } from './core/drills.js';
 import { weekNo } from './core/gamecal.js';
 import { EVENTS } from './core/calendar.js';
 
 installInfo();
+installSound();
 
 const app = document.getElementById('app');
 let view = null;
@@ -133,7 +135,7 @@ function scaleFor(career) {
   return sc;
 }
 
-function realView(career, { opp, format, meta, match = null, feed = [], onFinished, solo = false }) {
+function realView(career, { opp, format, meta, match = null, feed = [], entry = null, onFinished, solo = false }) {
   view?.destroy();
   window.scrollTo(0, 0);
   const me = toMatchPlayer(career.player);
@@ -142,6 +144,7 @@ function realView(career, { opp, format, meta, match = null, feed = [], onFinish
     solo,
     match,
     feed,
+    entry,
     build: (first) => new RealMatch({ players: [me, opp], format, seed: s, firstThrower: first, solo }),
     oppName: opp.name,
     oppInfo: solo ? '' : `Ø ${Math.round(avgFromRating(opp.ratings.scoring))}${opp.tier ? ` · ${opp.tier}` : ''}`,
@@ -314,7 +317,7 @@ function resumeReal(saved) {
   const meta = saved.meta ?? {};
   const opp = meta.world || meta.test || meta.exhibition ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
   realView(career, {
-    opp: { ...m.players[1], tier: opp.tier }, format: m.format, meta, match: m, feed: saved.feed ?? [],
+    opp: { ...m.players[1], tier: opp.tier }, format: m.format, meta, match: m, feed: saved.feed ?? [], entry: saved.entry ?? null,
     solo: !!meta.test,
     onFinished: (mm) => (meta.test ? finishRealTest(mm) : meta.exhibition ? finishRealExhibition(mm, meta.offerId, { id: meta.oppId, name: m.players[1].name }) : meta.world ? finishRealWorld(mm, meta.oppId) : finishRealFriendly(mm, meta.oppId)),
   });

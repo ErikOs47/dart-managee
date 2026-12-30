@@ -6,11 +6,15 @@ import { hitAt, makeHit } from '../core/board.js';
 import { boardSvg, dartSvg, toBoard, toDisplay, fromDisplay } from './board-svg.js';
 import { CameraController } from './camera-ui.js';
 import { keepAwake } from './wakelock.js';
+import { computeStats } from '../core/stats.js';
 import { buzz, callout, esc, fmt1, info } from './dom.js';
+import { announce, crowd, crowdLevel, preloadCaller, setSoundPref, soundPrefs, stopCall, thud } from './sound.js';
 
 export const REAL_SAVE_KEY = 'darts:realmatch';
 const UNDO_DEPTH = 24;
 const INPUT_KEY = 'darts:realinput';
+const DART_MS = 850; // Abstand der Gegner-Darts
+const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const MODES = [['zahl', 'Gesamt'], ['einzeln', 'Einzeln'], ['scheibe', 'Scheibe'], ['kamera', 'Kamera']];
 
 const routeText = (rest) => (rest <= 170 ? checkoutRoute(rest, 3)?.map((s) => s.label).join(' · ') ?? '' : '');
@@ -21,7 +25,7 @@ export class RealMatchView {
    * match: laufendes RealMatch oder null (dann wird zuerst gefragt, wer beginnt; `build(first)` erzeugt es).
    * meta wird mit dem Spielstand gespeichert (Rückkehr nach Neuladen).
    */
-  constructor(root, { solo = false, match = null, build, oppName, oppInfo = '', formatText = '', onExit, onFinished, meta = null, feed = [] }) {
+  constructor(root, { solo = false, match = null, build, oppName, oppInfo = '', formatText = '', onExit, onFinished, meta = null, feed = [], entry = null }) {
     this.root = root;
     this.solo = solo;
     this.m = match;
@@ -33,7 +37,10 @@ export class RealMatchView {
     this.onFinished = onFinished;
     this.meta = meta;
     this.history = [];
+    this.show = null;      // Gegneraufnahmen, die gerade Dart für Dart gezeigt werden: { visits, i }
+    this.run = 0;          // laufende Nummer der Vorführung; erhöht = abgebrochen
     this.resetEntry();
+    preloadCaller();
     this.input = (() => { try { return MODES.find(([k]) => k === localStorage.getItem(INPUT_KEY))?.[0] ?? 'zahl'; } catch { return 'zahl'; } })();
     keepAwake(true);
     this.cam = new CameraController({ onDart: (hit, x, y) => this.dart(hit, x, y) });
@@ -45,11 +52,16 @@ export class RealMatchView {
     this.onClick = (e) => this.click(e);
     root.addEventListener('click', this.onClick);
     window.addEventListener('keydown', this.onKey);
+    const resumed = !!this.m;
     if (solo && !this.m) this.m = this.build(0);
+    if (entry && this.m && !this.m.finished) this.restoreEntry(entry);
     this.render();
+    if (!resumed && this.m) announce('on');
   }
 
   destroy() {
+    this.run++;
+    stopCall();
     keepAwake(false);
     this.cam.detach();
     window.removeEventListener('keydown', this.onKey);
@@ -62,9 +74,7 @@ export class RealMatchView {
 
   start(first) {
     this.m = this.build(first);
-    this.afterHuman(); // beginnt der Gegner, wirft er sofort
-    this.save();
-    this.render();
+    this.next(['on']); // beginnt der Gegner, wirft er sofort
   }
 
   snapshot() {
@@ -75,6 +85,8 @@ export class RealMatchView {
   undo() {
     const h = this.history.pop();
     if (!h) return;
+    this.run++; this.show = null;
+    stopCall();
     this.m = RealMatch.fromJSON(JSON.parse(h.m));
     this.feed = h.feed;
     this.error = '';
@@ -96,26 +108,112 @@ export class RealMatchView {
   cheer(ev) {
     const t = ev.turn;
     const pts = t.shown ?? t.score;
-    if (ev.matchWon) { buzz([30, 40, 30, 40, 80]); callout(this.solo ? 'Geschafft!' : 'Match!', 'good'); }
-    else if (ev.legWon) { buzz([20, 40, 40]); callout(this.solo ? 'Finish!' : 'Leg!', 'good'); }
+    if (ev.matchWon) { buzz([30, 40, 30, 40, 80]); callout(this.solo ? 'Geschafft!' : 'Match!', 'good'); crowd(3); }
+    else if (ev.legWon) { buzz([20, 40, 40]); callout(this.solo ? 'Finish!' : 'Leg!', 'good'); crowd(2); }
     else if (t.bust) { buzz(60); callout('Bust', 'bad'); }
-    else if (pts === 180) { buzz([20, 30, 20, 30, 60]); callout('180!', 'gold'); }
-    else if (pts >= 100) { buzz(20); callout(String(pts), 'gold'); }
+    else if (pts === 180) { buzz([20, 30, 20, 30, 60]); callout('180!', 'gold'); crowd(3); }
+    else if (pts >= 100) { buzz(20); callout(String(pts), 'gold'); crowd(crowdLevel(pts)); }
   }
 
-  // Nach einer Eingabe des Menschen (oder zu Beginn): Gegneraufnahmen bis der Mensch wieder dran ist
-  afterHuman() {
+  /** Was der Caller zu einer Aufnahme sagt. */
+  callFor(ev) {
+    const t = ev.turn;
+    if (ev.matchWon) return ['match'];
+    if (ev.setWon && this.m.format.setsToWin > 1) return ['set', 'on'];
+    if (ev.legWon) return ['leg', 'on'];
+    return [t.bust ? 0 : t.shown ?? t.score];
+  }
+
+  /**
+   * Nach einer Eingabe des Menschen (oder zu Beginn): Der Gegner wirft, bis der Mensch wieder dran ist. Gerechnet und
+   * gespeichert wird sofort, gezeigt danach Dart für Dart; Pausieren mittendrin verliert deshalb nichts.
+   */
+  next(call) {
+    const visits = this.afterHuman();
+    this.error = '';
+    this.resetEntry();
+    this.save();
+    this.present(visits, call);
+  }
+
+  async present(visits, call) {
+    const run = ++this.run;
+    const stop = () => run !== this.run;
+    const p = soundPrefs();
+    this.show = p.show && visits.length ? { visits, i: 0 } : null;
+    this.render();
+    if (!visits.length || !p.show) {
+      await announce(...call);
+      for (const v of visits) { if (stop()) return; await wait(250); if (stop()) return; await announce(...this.callFor(v)); }
+      if (!stop()) this.require();
+      return;
+    }
+    await Promise.all([announce(...call), wait(700)]);
+    for (let i = 0; i < visits.length; i++) {
+      if (stop()) return;
+      const v = visits[i];
+      if (i) { this.show = { visits, i }; this.render(); }
+      await wait(450);
+      for (let n = 1; n <= v.darts.length; n++) {
+        if (stop()) return;
+        this.showDart(v, n);
+        if (n < v.darts.length) await wait(DART_MS);
+      }
+      await wait(300);
+      if (stop()) return;
+      if (v.matchWon || v.legWon) { callout(v.matchWon ? 'Match' : 'Leg', 'bad'); crowd(v.matchWon ? 2 : 1); }
+      else if (v.turn.score >= 100) { if (v.turn.score === 180) callout('180!', 'bad'); crowd(crowdLevel(v.turn.score)); }
+      await Promise.all([announce(...this.callFor(v)), wait(900)]);
+    }
+    if (!stop()) this.endShow();
+  }
+
+  /** Vorführung zu Ende oder übersprungen: zurück zur Eingabe. */
+  endShow() {
+    this.run++;
+    this.show = null;
+    this.render();
+    this.require();
+  }
+
+  /** „You require …“, sobald du auf einem Finish stehst. */
+  require() {
     const m = this.m;
-    for (const v of m.runOpponent()) {
+    if (!m.finished && m.current === 0 && !m.turn.darts.length && checkoutRoute(m.remaining[0], 3)) announce('req', m.remaining[0]);
+  }
+
+  /** Der n-te Dart der gezeigten Gegneraufnahme steckt: Scheibe, Dart-Feld und Restpunkte nachziehen. */
+  showDart(v, n) {
+    const d = v.darts[n - 1];
+    thud(d.hit);
+    const layer = this.root.querySelector('#layer-darts');
+    if (layer) layer.innerHTML = v.darts.slice(0, n).map((x, i) => dartSvg(toDisplay(x), i === n - 1)).join('');
+    const slot = this.root.querySelectorAll('.thrown span');
+    slot.forEach((s, i) => { s.className = i < n ? 'hit' : i === n ? 'on' : ''; });
+    if (slot[n - 1]) slot[n - 1].textContent = d.hit.label === 'MISS' ? 'Miss' : d.hit.label;
+    const last = n === v.darts.length;
+    const sum = v.darts.slice(0, n).reduce((a, x) => a + x.hit.score, 0);
+    const pick = this.root.querySelector('#pick');
+    if (pick) pick.textContent = last && v.turn.bust ? 'Bust' : sum;
+    const b = this.root.querySelector('.rs.opp b');
+    if (b) b.textContent = last && v.turn.bust ? v.turn.start : v.turn.start - sum;
+    if (this.shown) this.shown[1] = v.turn.start - (v.turn.bust ? 0 : sum);
+  }
+
+  afterHuman() {
+    const visits = this.m.runOpponent();
+    for (const v of visits) {
       const labels = v.darts.map((d) => d.hit.label).join(' · ');
       this.feed.push(`<b class="opp">${esc(this.oppName)}</b>: ${esc(labels)} = ${v.turn.score}${v.turn.bust ? ' (Bust)' : ''}${v.legWon ? ' · <b>Leg für Gegner</b>' : ''}`);
     }
+    return visits;
   }
 
   setInput(mode) {
     this.input = mode;
     this.resetEntry();
     try { localStorage.setItem(INPUT_KEY, mode); } catch { /* gesperrt */ }
+    this.save();
     if (mode !== 'kamera') this.cam.detach(); // schaltet die Kamera auch aus
     this.render();
   }
@@ -123,14 +221,16 @@ export class RealMatchView {
   /** Ein einzelner Dart des Menschen (Scheibe angetippt oder Kamera bestätigt). */
   dart(hit, x = 0, y = 0) {
     const m = this.m;
-    if (!m || m.finished || m.current !== 0) return;
+    if (!m || m.finished || m.current !== 0 || this.show) return;
     this.snapshot();
     const ev = m.enterDart(hit, { x, y });
+    thud(hit);
     if (ev.turnEnded) {
       const t = ev.turn;
       this.feed.push(`<b class="me">Du</b>: ${esc(t.darts.map((d) => d.hit.label).join(' · '))} = ${t.score}${t.bust ? ' (Bust)' : ''}${ev.legWon ? ' · <b>Leg für dich</b>' : ''}`);
       this.cheer(ev);
-      this.afterHuman();
+      this.next(this.callFor(ev));
+      return;
     }
     this.error = '';
     this.save();
@@ -140,6 +240,22 @@ export class RealMatchView {
   // ---- Eingabe ohne Bildschirmtastatur: Gesamt (Tastenfeld) und Einzeln (Felder) ----
 
   resetEntry() { this.tot = ''; this.fdarts = 3; this.dtries = 0; this.picks = []; this.mult = 1; }
+
+  /** Angetippte, noch nicht bestätigte Aufnahme: wird mitgespeichert, damit eine Pause auch sie nicht verliert. */
+  entryState() {
+    return this.tot === '' && !this.picks.length ? null : { tot: this.tot, fdarts: this.fdarts, dtries: this.dtries, picks: this.picks };
+  }
+
+  restoreEntry(s) {
+    const n = (v, lo, hi, d) => (Number.isInteger(v) && v >= lo && v <= hi ? v : d);
+    this.fdarts = n(s.fdarts, 1, 3, 3);
+    this.dtries = n(s.dtries, 0, 3, 0);
+    if (this.input === 'zahl' && /^\d{1,3}$/.test(s.tot)) this.tot = s.tot;
+    if (this.input === 'einzeln' && Array.isArray(s.picks)) this.picks = s.picks.filter((h) => typeof h?.label === 'string' && Number.isInteger(h.score)).slice(0, 3 - this.m.turn.darts.length);
+  }
+
+  /** Nach jedem Tippen: merken und neu zeichnen. */
+  typed() { this.error = ''; this.save(); this.render(); }
 
   /** Gesamt: Zustand der eingetippten Aufnahme. */
   calcTotal() {
@@ -159,13 +275,12 @@ export class RealMatchView {
       if (buf.length > 3 || Number(buf) > 180) buf = k;
       this.tot = buf;
     }
-    this.error = '';
-    this.render();
+    this.typed();
   }
 
   submitTotal() {
     const m = this.m;
-    if (!m || m.finished || m.current !== 0 || this.tot === '') return;
+    if (!m || m.finished || m.current !== 0 || this.show || this.tot === '') return;
     const c = this.calcTotal();
     if (c.err) { this.error = c.err; this.render(); return; }
     const score = c.n;
@@ -174,7 +289,7 @@ export class RealMatchView {
     const ev = m.enterVisit(score, { darts, doubleTries: this.dtries });
     this.cheer(ev);
     this.feed.push(`<b class="me">Du</b>: ${c.status === 'bust' ? `${score} → Bust` : c.status === 'finish' ? `Finish ${score} mit ${darts} ${darts === 1 ? 'Dart' : 'Darts'}` : score}${ev.legWon ? ' · <b>Leg für dich</b>' : ''}`);
-    this.done();
+    this.next(this.callFor(ev));
   }
 
   /** Einzeln: Rest nach jedem gewählten Dart; Bust/Finish nach Double-Out-Regel. */
@@ -193,17 +308,17 @@ export class RealMatchView {
   }
 
   pick(seg) {
-    if (seg === 'back') { this.picks.pop(); this.render(); return; }
+    if (seg === 'back') { this.picks.pop(); this.typed(); return; }
     if (this.calcPicks().full) return;
     this.picks.push(makeHit(seg === 'bull' || seg === 'outer' || seg === 'miss' ? seg : Number(seg), this.mult));
+    thud(this.picks.at(-1));
     this.mult = 1; // nach jedem Dart zurück auf Single
-    this.error = '';
-    this.render();
+    this.typed();
   }
 
   submitPicks() {
     const m = this.m;
-    if (!m || m.finished || m.current !== 0 || !this.picks.length) return; // ohne Dart keine Aufnahme (Doppeltipp)
+    if (!m || m.finished || m.current !== 0 || this.show || !this.picks.length) return; // ohne Dart keine Aufnahme (Doppeltipp)
     this.snapshot();
     const queue = [...this.picks];
     let ev = null;
@@ -214,15 +329,7 @@ export class RealMatchView {
     const t = ev.turn;
     this.cheer(ev);
     this.feed.push(`<b class="me">Du</b>: ${esc(t.darts.map((d) => d.hit.label).join(' · '))} = ${t.score}${t.bust ? ' (Bust)' : ''}${ev.legWon ? ' · <b>Leg für dich</b>' : ''}`);
-    this.done();
-  }
-
-  done() {
-    this.error = '';
-    this.resetEntry();
-    this.afterHuman();
-    this.save();
-    this.render();
+    this.next(this.callFor(ev));
   }
 
   dtriesRow(rest) {
@@ -271,7 +378,7 @@ export class RealMatchView {
     try {
       // auch ein beendetes Match bleibt gespeichert, bis das Ergebnis übernommen ist (book)
       if (!this.m || this.booked) localStorage.removeItem(REAL_SAVE_KEY);
-      else localStorage.setItem(REAL_SAVE_KEY, JSON.stringify({ match: this.m.toJSON(), meta: this.meta, feed: this.feed.slice(-30) }));
+      else localStorage.setItem(REAL_SAVE_KEY, JSON.stringify({ match: this.m.toJSON(), meta: this.meta, feed: this.feed.slice(-30), entry: this.entryState() }));
     } catch { /* Speicher voll/gesperrt */ }
   }
 
@@ -288,15 +395,19 @@ export class RealMatchView {
     else if (a === 'padt') this.padTotal(b.dataset.k);
     else if (a === 'seg') this.pick(b.dataset.s);
     else if (a === 'mult') { this.mult = Number(b.dataset.n); this.render(); }
-    else if (a === 'fdarts') { this.fdarts = Number(b.dataset.n); this.render(); }
-    else if (a === 'dtries') { this.dtries = Number(b.dataset.n); this.render(); }
+    else if (a === 'fdarts') { this.fdarts = Number(b.dataset.n); this.typed(); }
+    else if (a === 'dtries') { this.dtries = Number(b.dataset.n); this.typed(); }
     else if (a === 'confirm') { if (this.input === 'einzeln') this.submitPicks(); else this.submitTotal(); }
     else if (a === 'book') this.book();
+    else if (a === 'skip') { stopCall(); this.endShow(); }
+    else if (a === 'sound') { setSoundPref('on', !soundPrefs().on); preloadCaller(); b.replaceWith(soundButton()); }
     else if (a === 'exit') this.onExit(); // das Match ist gespeichert und lässt sich fortsetzen
   }
 
   // Tastatur am Rechner: Ziffern, Rücktaste, Eingabetaste (nur „Gesamt“)
   key(e) {
+    if (this.show && e.key === 'Enter' && !document.querySelector('.infopop')) { e.preventDefault(); stopCall(); this.endShow(); return; }
+    if (this.show) return;
     if (this.input !== 'zahl' || !this.m || this.m.finished || this.m.turn.darts.length || document.querySelector('.infopop')) return;
     if (/^\d$/.test(e.key)) this.padTotal(e.key);
     else if (e.key === 'Backspace') this.padTotal('back');
@@ -308,13 +419,20 @@ export class RealMatchView {
   render() {
     if (!this.m) return this.renderStart();
     const m = this.m;
-    const [sMe, sOpp] = m.stats; // nur abgeschlossene Aufnahmen: eine halbe Aufnahme würde den Average verzerren
-    const rest = m.remaining[0];
-    const mine = m.current === 0 && !m.finished;
+    // Während der Gegner gezeigt wird, steht überall der Stand vor seiner Aufnahme (gerechnet ist sie schon)
+    const sh = this.show;
+    const v = sh?.visits[sh.i];
+    const hide = sh ? sh.visits.length - sh.i : 0;
+    const now = v ? v.before : { remaining: [...m.remaining], legs: m.legs, sets: m.sets, starter: m._legStarter() };
+    const over = m.finished && !sh;
+    const [sMe, sOpp] = hide ? computeStats(m.turns.slice(0, -hide), 2) : m.stats; // nur abgeschlossene Aufnahmen: eine halbe Aufnahme würde den Average verzerren
+    const feed = hide ? this.feed.slice(0, -hide) : this.feed;
+    const rest = now.remaining[0];
+    const mine = !sh && m.current === 0 && !m.finished;
     const f = m.format;
-    const starter = (p) => (!m.finished && m._legStarter() === p ? ' <u title="Anwurf">●</u>' : '');
+    const starter = (p) => (!over && now.starter === p ? ' <u title="Anwurf">●</u>' : '');
     // Spielstand je Spieler neben dem Namen, wie auf der Tafel: Sätze (falls gespielt) und Legs
-    const won = (p) => `<i class="won">${f.setsToWin > 1 ? `<em>Sätze</em>${m.sets[p]}` : ''}<em>Legs</em>${m.legs[p]}</i>`;
+    const won = (p) => `<i class="won">${f.setsToWin > 1 ? `<em>Sätze</em>${now.sets[p]}` : ''}<em>Legs</em>${now.legs[p]}</i>`;
     const names = [this.solo ? `Leg ${Math.min(m.legs[0] + 1, f.legsToWinSet)} von ${f.legsToWinSet}` : `Du${starter(0)}`, `${esc(this.oppName)}${starter(1)}`];
     const route = routeText(rest);
     const o = (v) => (this.solo ? '' : `<td>${v}</td>`);
@@ -322,15 +440,15 @@ export class RealMatchView {
       <main class="real">
         <header class="chead">
           <div><h1>${this.solo ? `Testphase ${info('Ohne Gegner: Du wirfst jedes Leg in Ruhe zu Ende, so kommen sichere Doppelversuche zusammen. Zähle jeden Dart auf ein Doppel mit (auch Fehlversuche).', 'Testphase')}` : `Du gegen ${esc(this.oppName)}`}</h1><span class="muted">${esc([this.solo ? '501, jedes Leg bis zum Finish' : this.formatText, this.oppInfo].filter(Boolean).join(' · '))}</span></div>
-          <div class="actions">${m.finished ? '' : '<button data-act="exit">Pausieren</button>'}</div>
+          <div class="actions">${soundButton().outerHTML}${over ? '' : '<button data-act="exit">Pausieren</button>'}</div>
         </header>
         <div class="rgrid">
           <section class="panel">
             <div class="rscores" ${this.solo ? 'style="grid-template-columns:1fr"' : ''}>
               <div class="rs me ${mine ? 'active' : ''}"><span>${names[0]}</span>${this.solo ? '' : won(0)}<b>${rest}</b></div>
-              ${this.solo ? '' : `<div class="rs opp ${mine ? '' : 'active'}"><span>${names[1]}</span>${won(1)}<b>${m.remaining[1]}</b></div>`}
+              ${this.solo ? '' : `<div class="rs opp ${mine ? '' : 'active'}"><span>${names[1]}</span>${won(1)}<b>${now.remaining[1]}</b></div>`}
             </div>
-            ${m.finished ? this.resultBox() : `
+            ${sh ? this.showBox() : over ? this.resultBox() : `
               <div class="actions modes">${MODES.map(([k, l]) => `<button class="${this.input === k ? 'primary' : ''}" aria-pressed="${this.input === k}" data-act="mode-${k}">${l}</button>`).join('')}</div>
               ${route ? `<p class="route">Dein Finish: ${esc(route)}</p>` : ''}
               ${this.input === 'zahl' ? this.entryTotal(rest, mine) : this.input === 'einzeln' ? this.entryFields(mine) : `<div class="thrown">${[0, 1, 2].map((i) => `<span class="${i === m.turn.darts.length ? 'on' : m.turn.darts[i] ? 'hit' : ''}">${m.turn.darts[i] ? esc(m.turn.darts[i].hit.label) : i + 1}</span>`).join('')}${this.input === 'scheibe' ? '<b id="pick"></b>' : ''}${this.input === 'kamera' ? '' : info('Der Dart steckt genau dort, wo du tippst. Zum Korrigieren den Finger auf der Scheibe lassen und ziehen; beim Loslassen zählt der Dart. Bust, Finish und Doppelversuche erkennt die App selbst. Triple- und Doppelring sind zum Tippen breiter gezeichnet als am echten Board.', 'Scheibe')}</div>
@@ -340,7 +458,7 @@ export class RealMatchView {
           </section>
           <section class="panel">
             <h3>Verlauf</h3>
-            <ul class="log feed">${[...this.feed].reverse().slice(0, 14).map((l) => `<li>${l}</li>`).join('') || '<li class="muted">Noch keine Aufnahme.</li>'}</ul>
+            <ul class="log feed">${[...feed].reverse().slice(0, 14).map((l) => `<li>${l}</li>`).join('') || '<li class="muted">Noch keine Aufnahme.</li>'}</ul>
           </section>
           <section class="panel">
             <h3>Statistik</h3>
@@ -355,14 +473,15 @@ export class RealMatchView {
         </div>
       </main>`;
     this.root.classList.add('still'); // Auftritt nur beim ersten Bild
-    this.moveScores();
+    this.moveScores(now.remaining);
+    if (sh) { if (this.input === 'kamera') this.cam.attach(this.root.querySelector('#camhost')); return; }
     if (!m.finished && this.input === 'scheibe') this.bindBoard();
     if (!m.finished && this.input === 'kamera') this.cam.attach(this.root.querySelector('#camhost'));
   }
 
   /** Restpunkte, die sich gerade geändert haben, springen kurz an. */
-  moveScores() {
-    const now = [...this.m.remaining];
+  moveScores(remaining) {
+    const now = [...remaining];
     const before = this.shown;
     this.shown = now;
     if (!before) return;
@@ -404,6 +523,13 @@ export class RealMatchView {
     svg.addEventListener('pointercancel', () => { active = null; aimLayer.innerHTML = ''; if (label) label.textContent = ''; });
   }
 
+  /** Der Gegner ist am Board: seine Darts erscheinen einzeln (showDart). Die Kamera läuft unsichtbar weiter. */
+  showBox() {
+    return `<div class="thrown">${[0, 1, 2].map((i) => `<span class="${i ? '' : 'on'}">${i + 1}</span>`).join('')}<b id="pick"></b></div>
+      <div class="small-board watch">${boardSvg(`${this.oppName} wirft`)}</div>
+      <div class="actions"><button class="ghost" data-act="skip">Überspringen</button></div>${this.input === 'kamera' ? '<div id="camhost" hidden></div>' : ''}`;
+  }
+
   renderStart() {
     this.root.innerHTML = `
       <main class="real">
@@ -423,6 +549,17 @@ export class RealMatchView {
     return `<div class="result ${won ? 'up' : 'bad'}"><h3>${won ? 'Du gewinnst' : `${esc(this.oppName)} gewinnt`}${m.format.setsToWin > 1 ? ` ${m.sets[0]}:${m.sets[1]} Sätze` : ` ${m.legs[0]}:${m.legs[1]} Legs`}</h3>
       ${acts}</div>`;
   }
+}
+
+/** Ton an/aus im Match. */
+function soundButton() {
+  const { on } = soundPrefs();
+  const b = document.createElement('button');
+  b.className = 'sndbtn';
+  b.dataset.act = 'sound';
+  b.setAttribute('aria-label', on ? 'Ton ausschalten' : 'Ton einschalten');
+  b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/>${on ? '<path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>' : '<path d="M16 9.5l5 5M21 9.5l-5 5"/>'}</svg>`;
+  return b;
 }
 
 export const formatText = (f) => (f.setsToWin > 1 ? `${f.setsToWin} Gewinnsätze zu ${f.legsToWinSet} Legs${f.twoClear ? ', Entscheidungssatz mit zwei Legs Vorsprung' : ''}` : `erster auf ${f.legsToWinSet} Legs`);

@@ -1,5 +1,6 @@
 // Dartscheibe als SVG (Koordinaten in mm wie in core/board.js, Ursprung = Bull).
 import { SEGMENTS, R } from '../core/board.js';
+import { esc } from './dom.js';
 
 const pt = (r, deg) => { const a = (deg * Math.PI) / 180; return [(r * Math.sin(a)).toFixed(3), (-r * Math.cos(a)).toFixed(3)]; };
 function sector(r1, r2, a1, a2) {
@@ -37,7 +38,7 @@ const DEFS = `<defs>${grads}
   <linearGradient id="g-flight" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9ffd0"/><stop offset=".5" stop-color="#2dff8a"/><stop offset="1" stop-color="#078a45"/></linearGradient>
 </defs>`;
 
-export function boardSvg() {
+export function boardSvg(label = 'Dartscheibe: Tippe dorthin, wo dein Dart steckt') {
   const parts = [`<circle r="${VIEW - 1}" fill="url(#g-rim)"/><circle r="${VIEW - 5}" fill="url(#g-face)"/>`];
   SEGMENTS.forEach((n, i) => {
     const a1 = i * 18 - 9, a2 = i * 18 + 9, dark = i % 2 === 0;
@@ -60,7 +61,7 @@ export function boardSvg() {
   parts.push(`<circle r="${D(R.outerBull) + 1}" cx=".9" cy="1.2" fill="#000" fill-opacity=".45"/><circle r="${D(R.outerBull)}" fill="url(#g-green)" stroke="#d3dae4" stroke-width=".9"/>`);
   parts.push(`<circle r="${D(R.bull)}" fill="url(#g-red)" stroke="#d3dae4" stroke-width=".9"/>`);
   parts.push(`<circle r="${D(R.doubleOut)}" fill="url(#g-gloss)"/>`);
-  return `<svg id="board" viewBox="${-VIEW} ${-VIEW} ${VIEW * 2} ${VIEW * 2}" role="img" aria-label="Dartscheibe: Tippe dorthin, wo dein Dart steckt">
+  return `<svg id="board" viewBox="${-VIEW} ${-VIEW} ${VIEW * 2} ${VIEW * 2}" role="img" aria-label="${esc(label)}">
     ${DEFS}${parts.join('')}
     <g id="layer-darts"></g><g id="layer-aim"></g>
   </svg>`;
