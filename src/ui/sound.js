@@ -13,9 +13,11 @@ export function setSoundPref(key, value) {
   try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* gesperrt */ }
   if (!prefs.on || !prefs.call) stopCall();
   if (prefs.on) unlock();
+  if (master) master.gain.value = prefs.on ? 1 : 0; // schneidet auch laufenden Jubel ab
 }
 
 let ctx = null;
+let master = null;
 let dry = null;   // direkter Weg
 let hall = null;  // Nachhall der Arena
 let pack = null;  // Promise mit den Bytes aller Ansagen
@@ -44,8 +46,9 @@ function build() {
   const AC = window.AudioContext ?? window.webkitAudioContext;
   if (!AC) return;
   ctx = new AC();
+  master = ctx.createGain(); master.connect(ctx.destination);
   const out = ctx.createDynamicsCompressor();
-  out.connect(ctx.destination);
+  out.connect(master);
   dry = ctx.createGain(); dry.connect(out);
   const conv = ctx.createConvolver();
   conv.buffer = render(1.5, 2, (t, r) => r() * (1 - t / 1.5) ** 3.2);
@@ -56,7 +59,9 @@ function build() {
   fx.thud = render(0.22, 1, (t, r) => Math.sin(2 * Math.PI * (92 * t + 1.7 * (1 - Math.exp(-t * 60)))) * Math.exp(-t * 26) * 0.7 + r() * Math.exp(-t * 210) * 0.5);
   // daneben: härter und hohler (Ring, Wand)
   fx.miss = render(0.2, 1, (t, r) => Math.sin(2 * Math.PI * 215 * t) * Math.exp(-t * 34) * 0.6 + Math.sin(2 * Math.PI * 530 * t) * Math.exp(-t * 60) * 0.35 + r() * Math.exp(-t * 120) * 0.35);
-  fx.applause = applause(2.8);
+  // aufwendiger: erst nach der Berührung rechnen, damit der erste Tipp nicht hakt
+  setTimeout(() => { fx.applause = applause(2.8); }, 600);
+  setTimeout(() => { fx.roar = roar(4.6); }, 1200);
 }
 
 /** Klang aus einer Funktion der Zeit: f(t, zufall) liefert −1…1. */
@@ -88,6 +93,36 @@ function applause(sec) {
   return buf;
 }
 
+/** Die Halle tobt: Stimmengewirr (Rauschen durch die Klangräume eines gerufenen „Aah“), einzelne Pfiffe, viel Applaus. */
+function roar(sec) {
+  const buf = applause(sec);
+  const sr = ctx.sampleRate;
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    // drei Resonatoren (Hz, Güte, Anteil)
+    const f = [[720, 5, 1], [1180, 7, 0.7], [2500, 9, 0.25]].map(([hz, q, g]) => { const r = Math.exp((-Math.PI * hz) / q / sr); return { a: 2 * r * Math.cos((2 * Math.PI * hz) / sr), b: -r * r, g: g * (1 - r) * 2.4, y1: 0, y2: 0 }; });
+    const wob = [Math.random() * 6, Math.random() * 6];
+    for (let i = 0; i < d.length; i++) {
+      const t = i / sr;
+      const x = Math.random() * 2 - 1;
+      let v = 0;
+      for (const k of f) { const y = x + k.a * k.y1 + k.b * k.y2; k.y2 = k.y1; k.y1 = y; v += y * k.g; }
+      const env = Math.min(1, t / 0.45) * Math.min(1, (sec - t) / (sec * 0.55)) * (0.8 + 0.12 * Math.sin(t * 7 + wob[0]) + 0.08 * Math.sin(t * 17 + wob[1]));
+      d[i] = (d[i] + v * env * 0.5) * 0.65;
+    }
+  }
+  for (let k = 0; k < 4; k++) { // Pfiffe
+    const s0 = Math.floor((0.4 + Math.random() * (sec - 2)) * sr); const hz = 2100 + Math.random() * 900; const pan = Math.random(); let ph = 0;
+    const n = Math.floor(0.45 * sr);
+    for (let i = 0; i < n; i++) {
+      const u = i / n; ph += (2 * Math.PI * hz * (1 + 0.28 * Math.sin(Math.PI * u))) / sr;
+      const v = Math.sin(ph) * Math.sin(Math.PI * u) * 0.035;
+      buf.getChannelData(0)[s0 + i] += v * (1 - pan); buf.getChannelData(1)[s0 + i] += v * pan;
+    }
+  }
+  return buf;
+}
+
 function source(buffer, { gain = 1, rate = 1, wet = 0 } = {}) {
   const s = ctx.createBufferSource();
   s.buffer = buffer; s.playbackRate.value = rate;
@@ -98,13 +133,15 @@ function source(buffer, { gain = 1, rate = 1, wet = 0 } = {}) {
 }
 
 function play(name, opt) {
-  if (!prefs.on || !prefs.fx || ctx?.state !== 'running') return;
+  if (!prefs.on || !prefs.fx || ctx?.state !== 'running' || !fx[name]) return;
   source(fx[name], opt).start();
 }
 
 /** Ein Dart schlägt ein; jeder klingt etwas anders. */
 export const thud = (hit) => play(hit?.label === 'MISS' ? 'miss' : 'thud', { gain: 0.8 + Math.random() * 0.2, rate: 0.9 + Math.random() * 0.22, wet: 0.5 });
-export const cheerSound = (gain = 0.9) => play('applause', { gain, wet: 0.7 });
+/** Publikum: 1 Beifall (ab 100), 2 kräftiger (ab 140, Leg), 3 die Halle tobt (180, Match). */
+export const crowd = (level) => (level === 3 ? play('roar', { gain: 0.8, wet: 0.7 }) : play('applause', { gain: level === 2 ? 0.85 : 0.4, wet: 0.7 }));
+export const crowdLevel = (score) => (score === 180 ? 3 : score >= 140 ? 2 : score >= 100 ? 1 : 0);
 
 // ---- Caller ----------------------------------------------------------------------------------
 

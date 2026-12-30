@@ -8,7 +8,7 @@ import { CameraController } from './camera-ui.js';
 import { keepAwake } from './wakelock.js';
 import { computeStats } from '../core/stats.js';
 import { buzz, callout, esc, fmt1, info } from './dom.js';
-import { announce, cheerSound, preloadCaller, setSoundPref, soundPrefs, stopCall, thud } from './sound.js';
+import { announce, crowd, crowdLevel, preloadCaller, setSoundPref, soundPrefs, stopCall, thud } from './sound.js';
 
 export const REAL_SAVE_KEY = 'darts:realmatch';
 const UNDO_DEPTH = 24;
@@ -108,11 +108,11 @@ export class RealMatchView {
   cheer(ev) {
     const t = ev.turn;
     const pts = t.shown ?? t.score;
-    if (ev.matchWon) { buzz([30, 40, 30, 40, 80]); callout(this.solo ? 'Geschafft!' : 'Match!', 'good'); cheerSound(); }
-    else if (ev.legWon) { buzz([20, 40, 40]); callout(this.solo ? 'Finish!' : 'Leg!', 'good'); cheerSound(0.6); }
+    if (ev.matchWon) { buzz([30, 40, 30, 40, 80]); callout(this.solo ? 'Geschafft!' : 'Match!', 'good'); crowd(3); }
+    else if (ev.legWon) { buzz([20, 40, 40]); callout(this.solo ? 'Finish!' : 'Leg!', 'good'); crowd(2); }
     else if (t.bust) { buzz(60); callout('Bust', 'bad'); }
-    else if (pts === 180) { buzz([20, 30, 20, 30, 60]); callout('180!', 'gold'); cheerSound(); }
-    else if (pts >= 100) { buzz(20); callout(String(pts), 'gold'); }
+    else if (pts === 180) { buzz([20, 30, 20, 30, 60]); callout('180!', 'gold'); crowd(3); }
+    else if (pts >= 100) { buzz(20); callout(String(pts), 'gold'); crowd(crowdLevel(pts)); }
   }
 
   /** Was der Caller zu einer Aufnahme sagt. */
@@ -161,8 +161,8 @@ export class RealMatchView {
       }
       await wait(300);
       if (stop()) return;
-      if (v.matchWon || v.legWon) callout(v.matchWon ? 'Match' : 'Leg', 'bad');
-      else if (v.turn.score === 180) { callout('180!', 'bad'); cheerSound(0.7); }
+      if (v.matchWon || v.legWon) { callout(v.matchWon ? 'Match' : 'Leg', 'bad'); crowd(v.matchWon ? 2 : 1); }
+      else if (v.turn.score >= 100) { if (v.turn.score === 180) callout('180!', 'bad'); crowd(crowdLevel(v.turn.score)); }
       await Promise.all([announce(...this.callFor(v)), wait(900)]);
     }
     if (!stop()) this.endShow();
