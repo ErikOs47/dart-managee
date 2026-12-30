@@ -16,6 +16,7 @@ import { lineChart } from './chart.js';
 import { progress, METRICS, METRIC_ORDER, RANGES, rangeName, formatMetric } from '../core/progress.js';
 import { spark, trend } from './spark.js';
 import { esc, fmt1, info, redraw, toast } from './dom.js';
+import { SOUND_OPTIONS, setSoundPref, soundPrefs } from './sound.js';
 
 export const CAREER_KEY = 'darts:career';
 
@@ -275,6 +276,7 @@ export class TrainingView {
     else if (act === 'leave') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), null); this.render(); }
     else if (act === 'log-save') this.saveLog();
     else if (act === 'test') this.onTest(this.c);
+    else if (act === 'snd') { const { k } = e.target.closest('[data-act]').dataset; setSoundPref(k, !soundPrefs()[k]); this.render(); }
     else if (act === 'short') { this.c = { ...this.c, real: { ...this.c.real, short: !this.c.real.short } }; this.persist(); this.render(); }
     else if (act.startsWith('scale-')) {
       const sc = this.c.scale ?? (this.world ? makeScale(this.world, this.c.player.ratings) : null);
@@ -351,7 +353,10 @@ export class TrainingView {
 
   /** Einstellungen: Weltstärke (core/scale.js) und Kurzformat. */
   scalePanel(w, tested) {
-    if (!tested || !w) return '';
+    const snd = soundPrefs();
+    const about = info('Beim Gegner siehst und hörst du jeden Dart einzeln. „Überspringen“ kürzt das im Match ab. Steht das iPhone auf lautlos, bleibt auch die App stumm.', 'Ton');
+    const sound = `${[['on', 'Ton'], ...SOUND_OPTIONS].map(([k, l]) => `<label class="set toggle"><span class="rl"><b>${l}${k === 'on' ? ` ${about}` : ''}</b></span><input type="checkbox" data-act="snd" data-k="${k}" ${snd[k] ? 'checked' : ''}></label>`).join('')}`;
+    if (!tested || !w) return `<section class="settings"><div class="sec"><h2>Einstellungen</h2></div>${sound}</section>`;
     const sc = this.c.scale ?? makeScale(w, this.c.player.ratings);
     const sum = scaleSummary(w, sc);
     const seg = Object.values(SCALES).map((x) => `<button role="tab" aria-selected="${sc.id === x.id}" class="${sc.id === x.id ? 'on' : ''}" data-act="scale-${x.id}">${x.name}</button>`).join('');
@@ -359,6 +364,7 @@ export class TrainingView {
       <div class="set"><span class="rl"><b>Weltstärke ${info(`${SCALES[sc.id]?.text ?? ''} In deinen Matches spielen die Gegner so: Weltspitze Ø ${fmt1(sum.top)}, Feldmitte Ø ${fmt1(sum.median)}, Feldrand Ø ${fmt1(sum.low)}${sc.id === 'echt' ? '' : ` (ohne Anpassung: Weltspitze Ø ${fmt1(sum.realTop)})`}. Die Welt selbst, Rangliste und Preisgelder bleiben unverändert; verbesserst du dich, rückst du nach oben.`, 'Weltstärke')}</b><small>Weltspitze Ø ${fmt1(sum.top)}</small></span></div>
       <div class="seg wide" role="tablist">${seg}</div>
       <label class="set toggle"><span class="rl"><b>Kurzformat ${info('Legs und Sätze werden halbiert, damit ein Turnierabend machbar bleibt. Die Gegner spielen im Turnierbaum weiter das volle Format.', 'Kurzformat')}</b></span><input type="checkbox" data-act="short" ${this.c.real.short ? 'checked' : ''}></label>
+      ${sound}
     </section>`;
   }
 

@@ -70,6 +70,7 @@ export function callout(text, kind = '') {
   const c = document.createElement('div');
   c.className = `callout ${kind}`;
   c.setAttribute('aria-hidden', 'true'); // steht auch im Verlauf
+  c.style.setProperty('--n', text.length); // lange Wörter kleiner, damit sie auf schmale Schirme passen
   c.innerHTML = `<b>${esc(text)}</b>`;
   document.body.appendChild(c);
   setTimeout(() => c.remove(), 1100);

@@ -239,13 +239,19 @@ export class RealMatch extends Match {
       last = ev;
       if (ev.turnEnded) break;
     }
-    return { darts, turn: last.turn, legWon: last.legWon, matchWon: last.matchWon };
+    return { darts, turn: last.turn, legWon: last.legWon, setWon: last.setWon, matchWon: last.matchWon };
   }
 
-  /** Führt Gegneraufnahmen aus, bis der Mensch wieder dran ist oder das Match endet. */
+  /**
+   * Führt Gegneraufnahmen aus, bis der Mensch wieder dran ist oder das Match endet. `before` = Spielstand vor der
+   * Aufnahme, damit die Ansicht sie danach Dart für Dart zeigen kann.
+   */
   runOpponent() {
     const visits = [];
-    while (!this.finished && this.current === 1) visits.push(this.opponentVisit());
+    while (!this.finished && this.current === 1) {
+      const before = { remaining: [...this.remaining], legs: [...this.legs], sets: [...this.sets], starter: this._legStarter() };
+      visits.push({ ...this.opponentVisit(), before });
+    }
     return visits;
   }
 
