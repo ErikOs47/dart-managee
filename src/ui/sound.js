@@ -175,7 +175,7 @@ export async function announce(...keys) {
   stopCall();
   if (!prefs.on || !prefs.call || ctx?.state !== 'running') return;
   const mine = call;
-  const bufs = await Promise.race([Promise.all(keys.map(clip)), wait(1500)]);
+  const bufs = await Promise.race([Promise.all(keys.map((k) => clip(k === 180 && Math.random() < 0.5 ? '180b' : k))), wait(1500)]);
   if (!bufs || mine !== call || ctx?.state !== 'running') return;
   let at = ctx.currentTime + 0.02;
   const start = at;
