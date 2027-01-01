@@ -68,3 +68,11 @@ export function computeStats(turns, playerCount = 2) {
   });
   return s;
 }
+
+/** 3-Dart-Average eines Spielers in einem Leg, nur abgeschlossene Aufnahmen; null vor der ersten. */
+export function legAverage(turns, player, legNumber) {
+  let points = 0;
+  let darts = 0;
+  for (const t of turns) if (t.player === player && t.legNumber === legNumber) { points += t.score; darts += t.darts.length; }
+  return darts ? (points / darts) * 3 : null;
+}

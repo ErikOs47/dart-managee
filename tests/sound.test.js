@@ -1,16 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { statSync } from 'node:fs';
-import { CLIPS } from '../src/ui/caller-clips.js';
-import { IMPOSSIBLE, RealMatch } from '../src/core/reallife.js';
-
-describe('Caller', () => {
-  it('hat zu jeder möglichen Aufnahme eine Ansage, die Datei passt zum Verzeichnis', () => {
-    for (let n = 0; n <= 180; n++) expect(!!CLIPS[n], String(n)).toBe(!IMPOSSIBLE.has(n));
-    for (const k of ['180b', 'on', 'leg', 'set', 'match', 'req']) expect(CLIPS[k], k).toBeTruthy();
-    const ends = Object.values(CLIPS).map(([a, b]) => a + b);
-    expect(Math.max(...ends)).toBe(statSync(new URL('../src/ui/caller.bin', import.meta.url)).size);
-  });
-});
+import { RealMatch } from '../src/core/reallife.js';
 
 describe('Gegneraufnahmen zum Vorführen', () => {
   it('liefern den Stand vor jeder Aufnahme, und die Darts ergeben den Stand danach', () => {
