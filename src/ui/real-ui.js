@@ -6,7 +6,7 @@ import { hitAt, makeHit } from '../core/board.js';
 import { boardSvg, dartSvg, wayTargetSvg, toBoard, toDisplay, fromDisplay } from './board-svg.js';
 import { CameraController } from './camera-ui.js';
 import { keepAwake } from './wakelock.js';
-import { computeStats } from '../core/stats.js';
+import { computeStats, legAverage } from '../core/stats.js';
 import { buzz, callout, esc, fmt1, info } from './dom.js';
 import { crowd, crowdLevel, setSoundPref, soundPrefs, thud } from './sound.js';
 
@@ -171,6 +171,8 @@ export class RealMatchView {
     if (pick) pick.textContent = last && v.turn.bust ? 'Bust' : sum;
     const b = this.root.querySelector('.rs.opp b');
     if (b) b.textContent = last && v.turn.bust ? v.turn.start : v.turn.start - sum;
+    const a = this.root.querySelector('.rs.opp .lavg');
+    if (a && last) a.textContent = legAvgText(legAverage(this.m.turns.slice(0, this.m.turns.length - this.show.visits.length + this.show.i + 1), 1, v.turn.legNumber));
     if (this.shown) this.shown[1] = v.turn.start - (v.turn.bust ? 0 : sum);
   }
 
@@ -429,6 +431,10 @@ export class RealMatchView {
     const now = v ? v.before : { remaining: [...m.remaining], legs: m.legs, sets: m.sets, starter: m._legStarter() };
     const over = m.finished && !sh;
     const [sMe, sOpp] = hide ? computeStats(m.turns.slice(0, -hide), 2) : m.stats; // nur abgeschlossene Aufnahmen: eine halbe Aufnahme würde den Average verzerren
+    // Average im laufenden Leg, am Ende der des letzten Legs
+    const turns = hide ? m.turns.slice(0, -hide) : m.turns;
+    const leg = v ? v.turn.legNumber : over ? m.turns.at(-1).legNumber : m.legNumber;
+    const legAvg = (p) => `<small class="lavg">${legAvgText(legAverage(turns, p, leg))}</small>`;
     const feed = hide ? this.feed.slice(0, -hide) : this.feed;
     const rest = now.remaining[0];
     const mine = !sh && m.current === 0 && !m.finished;
@@ -448,8 +454,8 @@ export class RealMatchView {
         <div class="rgrid">
           <section class="panel">
             <div class="rscores" ${this.solo ? 'style="grid-template-columns:1fr"' : ''}>
-              <div class="rs me ${mine ? 'active' : ''}"><span>${names[0]}</span>${this.solo ? '' : won(0)}<b>${rest}</b></div>
-              ${this.solo ? '' : `<div class="rs opp ${mine ? '' : 'active'}"><span>${names[1]}</span>${won(1)}<b>${now.remaining[1]}</b></div>`}
+              <div class="rs me ${mine ? 'active' : ''}"><span>${names[0]}</span>${this.solo ? '' : won(0)}<b>${rest}</b>${legAvg(0)}</div>
+              ${this.solo ? '' : `<div class="rs opp ${mine ? '' : 'active'}"><span>${names[1]}</span>${won(1)}<b>${now.remaining[1]}</b>${legAvg(1)}</div>`}
             </div>
             ${sh ? this.showBox() : over ? this.resultBox() : `
               <div class="actions modes">${MODES.map(([k, l]) => `<button class="${this.input === k ? 'primary' : ''}" aria-pressed="${this.input === k}" data-act="mode-${k}">${l}</button>`).join('')}</div>
@@ -566,6 +572,7 @@ export class RealMatchView {
   }
 }
 
+const legAvgText = (v) => `Leg Ø ${v === null ? '–' : fmt1(v)}`;
 const wayHint = (w) => (w.finish ? (w.fresh ? 'Neuer Weg' : 'Dein Weg') : `Stell dir ${w.leave}`);
 /** Weg im Anzeigefeld der Gesamteingabe, solange noch nichts eingetippt ist. */
 const wayBar = (w) => `<span class="waybar"><small>${wayHint(w)}</small><span>${w.steps.map((s) => `<b class="${w.finish ? '' : 'setup'} ${s.last ? 'last' : ''}">${s.label}</b>`).join('<i>›</i>')}</span></span>`;
