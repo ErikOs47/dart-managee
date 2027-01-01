@@ -1,5 +1,5 @@
 // Service Worker: Netz zuerst (immer die neueste Version, wenn online), bei fehlendem Netz der letzte Stand aus dem Cache.
-const CACHE = 'darts-v3';
+const CACHE = 'darts-v4';
 
 // Schon beim ersten Besuch die App ablegen (Startseite, Skripte, Stile, Schriften), damit sie danach ohne Netz startet
 async function precache() {
@@ -12,11 +12,6 @@ async function precache() {
   for (const css of files.filter((f) => f.endsWith('.css'))) {
     const text = await (await cache.match(css)).text();
     await cache.addAll([...new Set([...text.matchAll(/url\((?!data:)["']?([^"')]+)["']?\)/g)].map((m) => new URL(m[1], css).href))]);
-  }
-  // Ansagen des Callers: im Skript verlinkt
-  for (const js of files.filter((f) => f.endsWith('.js'))) {
-    const text = await (await cache.match(js)).text();
-    for (const m of text.matchAll(/["'`]([\w./-]+\.bin)["'`]/g)) await cache.add(new URL(m[1], js).href).catch(() => {});
   }
 }
 

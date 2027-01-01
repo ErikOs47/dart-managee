@@ -1,17 +1,14 @@
-// Ton: Einschläge und Applaus werden im Browser erzeugt (Web Audio), die Ansagen liegen als fertige Aufnahmen
-// hintereinander in caller.bin (Verzeichnis: caller-clips.js). Ohne Ton läuft alles gleich weiter, nur stumm.
-import { CLIPS } from './caller-clips.js';
+// Ton: Einschläge und Applaus werden im Browser erzeugt (Web Audio). Ohne Ton läuft alles gleich weiter, nur stumm.
 
 const PREF_KEY = 'darts:sound';
-export const SOUND_OPTIONS = [['fx', 'Geräusche'], ['call', 'Caller'], ['show', 'Gegner-Würfe zeigen']];
-const DEFAULTS = { on: true, fx: true, call: true, show: true };
+export const SOUND_OPTIONS = [['fx', 'Geräusche'], ['show', 'Gegner-Würfe zeigen']];
+const DEFAULTS = { on: true, fx: true, show: true };
 
 let prefs = (() => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREF_KEY)) }; } catch { return { ...DEFAULTS }; } })();
 export const soundPrefs = () => ({ ...prefs });
 export function setSoundPref(key, value) {
   prefs = { ...prefs, [key]: value };
   try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch { /* gesperrt */ }
-  if (!prefs.on || !prefs.call) stopCall();
   if (prefs.on) unlock();
   if (master) master.gain.value = prefs.on ? 1 : 0; // schneidet auch laufenden Jubel ab
 }
@@ -20,8 +17,6 @@ let ctx = null;
 let master = null;
 let dry = null;   // direkter Weg
 let hall = null;  // Nachhall der Arena
-let pack = null;  // Promise mit den Bytes aller Ansagen
-const decoded = new Map();
 const fx = {};
 
 /** Browser erlauben Ton erst nach einer Berührung; nach Anruf oder Sperrbildschirm muss er neu geweckt werden. */
@@ -142,49 +137,3 @@ export const thud = (hit) => play(hit?.label === 'MISS' ? 'miss' : 'thud', { gai
 /** Publikum: 1 Beifall (ab 100), 2 kräftiger (ab 140, Leg), 3 die Halle tobt (180, Match). */
 export const crowd = (level) => (level === 3 ? play('roar', { gain: 0.8, wet: 0.7 }) : play('applause', { gain: level === 2 ? 0.85 : 0.4, wet: 0.7 }));
 export const crowdLevel = (score) => (score === 180 ? 3 : score >= 140 ? 2 : score >= 100 ? 1 : 0);
-
-// ---- Caller ----------------------------------------------------------------------------------
-
-const loadPack = () => (pack ??= fetch(new URL('./caller.bin', import.meta.url)).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).catch(() => { pack = null; return null; }));
-/** Ansagen früh laden, damit die erste nicht zu spät kommt. */
-export function preloadCaller() { if (prefs.on && prefs.call) loadPack(); }
-
-async function clip(key) {
-  if (decoded.has(key)) return decoded.get(key);
-  const bytes = await loadPack();
-  const at = CLIPS[key];
-  if (!bytes || !at || !ctx) return null;
-  // ältere Safari-Versionen kennen decodeAudioData nur mit Rückruf
-  const buf = await new Promise((ok, no) => { ctx.decodeAudioData(bytes.slice(at[0], at[0] + at[1]), ok, no)?.catch?.(no); }).catch(() => null);
-  if (buf) decoded.set(key, buf);
-  return buf;
-}
-
-let call = 0;       // laufende Nummer: eine neue Ansage löst die alte ab
-let sounding = [];
-export function stopCall() {
-  call++;
-  for (const s of sounding) { try { s.stop(); } catch { /* schon zu Ende */ } }
-  sounding = [];
-}
-
-const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
-
-/** Ansage aus mehreren Teilen, z. B. ['req', 40]. Endet immer, auch wenn kein Ton möglich ist. */
-export async function announce(...keys) {
-  stopCall();
-  if (!prefs.on || !prefs.call || ctx?.state !== 'running') return;
-  const mine = call;
-  const bufs = await Promise.race([Promise.all(keys.map((k) => clip(k === 180 && Math.random() < 0.5 ? '180b' : k))), wait(1500)]);
-  if (!bufs || mine !== call || ctx?.state !== 'running') return;
-  let at = ctx.currentTime + 0.02;
-  const start = at;
-  for (const b of bufs) {
-    if (!b) continue;
-    const s = source(b, { gain: 1.1, wet: 0.45 });
-    s.start(at);
-    sounding.push(s);
-    at += b.duration - 0.06;
-  }
-  await wait((at - start) * 1000);
-}
