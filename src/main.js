@@ -5,7 +5,7 @@ import './depth.css';
 import { FORMATS } from './core/match.js';
 import { OPPONENTS } from './core/opponents.js';
 import { esc, info, installInfo, ask, askText, tell, toast } from './ui/dom.js';
-import { TrainingView, CAREER_KEY } from './ui/career-ui.js';
+import { TrainingView, CAREER_KEY, seasonText } from './ui/career-ui.js';
 import { rankTable } from './core/ranking.js';
 import { finOf, settleWeek, canAfford, refreshExhibitions, settleExhibition } from './core/economy.js';
 import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
@@ -15,6 +15,7 @@ import { makeMatchRecord, recordMatch } from './core/history.js';
 import { listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, importSlot } from './core/saves.js';
 import { RealMatch, createRealCareer, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS, CAREER_VERSION } from './core/reallife.js';
 import { RealMatchView, REAL_SAVE_KEY, formatText } from './ui/real-ui.js';
+import { LIGA_NAME, DIVISIONS, dueFixture, reportLiga, ligaPlayer, formatOf } from './core/liga.js';
 import { installSound } from './ui/sound.js';
 import { DrillView, DRILL_SAVE_KEY } from './ui/drill-ui.js';
 import { startDrill as newDrill, drillSession, CATALOG } from './core/drills.js';
@@ -102,13 +103,15 @@ function openTraining() {
     },
     onEnter: (week, evId) => { world = enterEvent(world, week, evId || null); saveWorld(world); return world; },
     onPlayWorld: (c) => startRealWorld(world, c),
+    onPlayLiga: (c) => startRealLiga(c, world.week),
+    onLigaSkip: () => { if (loadRealSaved()?.meta?.liga) localStorage.removeItem(REAL_SAVE_KEY); },
   };
   const openMatch = loadRealSaved();
   const openDrill = loadDrillSaved();
   view = new TrainingView(app, career, {
     world,
     ...ctl,
-    openMatch: openMatch && { ...matchLabel(openMatch), world: !!openMatch.meta?.world },
+    openMatch: openMatch && { ...matchLabel(openMatch), world: !!openMatch.meta?.world, liga: !!openMatch.meta?.liga },
     openDrill: openDrill && drillLabel(openDrill),
     onResume: () => { const s = loadRealSaved(); if (s) resumeReal(s); },
     onResumeDrill: () => { const s = loadDrillSaved(); if (s) runDrill(s); },
@@ -160,6 +163,7 @@ function matchLabel(saved) {
   const m = saved.match;
   const score = m.format.setsToWin > 1 ? `${m.sets[0]}:${m.sets[1]} Sätze` : `${m.legs[0]}:${m.legs[1]} Legs`;
   if (saved.meta?.test) return { title: 'Testphase', sub: m.finished ? 'fertig, noch nicht übernommen' : `Leg ${m.legNumber + 1} von ${m.format.legsToWinSet}` };
+  if (saved.meta?.liga) return { title: `Ligaspiel gegen ${m.players[1].name}`, sub: m.finished ? `${score}, noch nicht übernommen` : score };
   return { title: `Match gegen ${m.players[1].name}`, sub: m.finished ? `${score}, noch nicht übernommen` : score };
 }
 const drillLabel = (st) => ({ title: CATALOG.find((x) => x.key === st.key)?.label ?? 'Übung', sub: `${st.entries.length} ${st.entries.length === 1 ? 'Eingabe' : 'Eingaben'}` });
@@ -302,6 +306,32 @@ function finishRealWorld(match, oppId) {
   else if (row) toast(`${row.name}: ${row.human.text}${row.human.prize ? `, ${money(row.human.prize)}` : ''}`, row.winnerId === HUMAN_ID ? 'good' : '');
 }
 
+// Pub-Liga (core/liga.js): dein Spiel des Spieltags; läuft neben Turnieren und Weltrangliste
+function startRealLiga(career, week) {
+  const f = dueFixture(career.liga, week);
+  if (!f) return openTraining();
+  const { mine, season, players } = career.liga;
+  const opp = ligaPlayer(players[f.oppId], { ...career, scale: scaleFor(career) ?? career.scale });
+  const format = scaleFormat(formatOf(mine), career.real.short);
+  const meta = { liga: true, season, md: f.md, oppId: f.oppId, format };
+  return withFreeTable((m) => m.liga && m.season === season && m.md === f.md, () => realView(career, { opp, format, meta, onFinished: (m) => finishRealLiga(m, meta) }));
+}
+
+function finishRealLiga(match, meta) {
+  const career = loadCareer();
+  const week = loadWorld()?.week ?? career?.week;
+  const f = career?.liga && dueFixture(career.liga, week);
+  if (!career?.real || !f || career.liga.season !== meta.season || f.md !== meta.md) return; // schon verbucht
+  const won = match.winner === 0;
+  const legs = legCount(match);
+  const div = DIVISIONS[career.liga.mine].name;
+  const stats = humanStats(match);
+  const logged = logMatch(recordSession(career, matchSession(week, stats, { won, opp: meta.oppId, liga: true })), { week, opp: { id: meta.oppId, name: match.players[1].name }, won, legs, stats, ev: LIGA_NAME, round: `${div}, Spieltag ${f.md + 1}` });
+  const { career: next, end } = reportLiga(logged, legs);
+  saveCareer(next);
+  toast(end ? seasonText(end) : `${div}: ${won ? 'Sieg' : 'Niederlage'} ${legs[0]}:${legs[1]}`, end ? (end.move < 0 ? 'bad' : 'good') : won ? 'good' : '');
+}
+
 function loadRealSaved() {
   try {
     const s = JSON.parse(localStorage.getItem(REAL_SAVE_KEY));
@@ -315,11 +345,11 @@ function resumeReal(saved) {
 
   const m = RealMatch.fromJSON(saved.match);
   const meta = saved.meta ?? {};
-  const opp = meta.world || meta.test || meta.exhibition ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
+  const opp = meta.world || meta.liga || meta.test || meta.exhibition ? m.players[1] : OPPONENTS.find((o) => o.id === meta.oppId) ?? m.players[1];
   realView(career, {
     opp: { ...m.players[1], tier: opp.tier }, format: m.format, meta, match: m, feed: saved.feed ?? [], entry: saved.entry ?? null,
     solo: !!meta.test,
-    onFinished: (mm) => (meta.test ? finishRealTest(mm) : meta.exhibition ? finishRealExhibition(mm, meta.offerId, { id: meta.oppId, name: m.players[1].name }) : meta.world ? finishRealWorld(mm, meta.oppId) : finishRealFriendly(mm, meta.oppId)),
+    onFinished: (mm) => (meta.test ? finishRealTest(mm) : meta.liga ? finishRealLiga(mm, meta) : meta.exhibition ? finishRealExhibition(mm, meta.offerId, { id: meta.oppId, name: m.players[1].name }) : meta.world ? finishRealWorld(mm, meta.oppId) : finishRealFriendly(mm, meta.oppId)),
   });
 }
 

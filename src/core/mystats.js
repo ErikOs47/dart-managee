@@ -13,11 +13,12 @@ export const PERIODS = [
 export const KINDS = [
   { id: 'all', label: 'Alle Matches' },
   { id: 'tour', label: 'Turniere' },
+  { id: 'liga', label: 'Pub-Liga' },
   { id: 'exhib', label: 'Exhibitions' },
   { id: 'train', label: 'Training' },
 ];
 
-export const kindOf = (m) => (!m.friendly ? 'tour' : m.ev === 'Exhibition' ? 'exhib' : 'train');
+export const kindOf = (m) => (m.ev === 'Pub-Liga' ? 'liga' : !m.friendly ? 'tour' : m.ev === 'Exhibition' ? 'exhib' : 'train');
 export const seasonOf = (week) => Math.floor(week / YEAR) + 1;
 
 /** Matches im Zeitraum (nach aktueller Woche `week`), optional nur eine Art. offset: Fenster davor (für den Vergleich). */

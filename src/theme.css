@@ -344,7 +344,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline-color:
 .rs.active b { text-shadow: 0 0 34px rgba(45, 255, 138, .4); }
 .pick { text-shadow: 0 0 24px rgba(255, 197, 61, .4); color: var(--brass); }
 .result.up { box-shadow: inset 4px 0 0 var(--act); } .result.bad { box-shadow: inset 4px 0 0 var(--red); }
-.ranking tr.me td, .stats tr.me td { background: rgba(45, 255, 138, .12); box-shadow: inset 3px 0 0 var(--act); }
+.ranking tr.me td, .stats tr.me td { background: rgba(45, 255, 138, .12); } .ranking tr.me td:first-child, .stats tr.me td:first-child { box-shadow: inset 3px 0 0 var(--act); }
 .slotrow.active { box-shadow: inset 3px 0 0 var(--act); }
 .tag { color: var(--act); border-color: var(--act); }
 .up { color: var(--act); }
