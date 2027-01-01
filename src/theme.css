@@ -242,7 +242,6 @@ button.link { background: none; border: 0; padding: 0; min-height: 0; color: var
 .modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .modes button.primary { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .pick { color: var(--ink); font-size: 30px; font-weight: 800; font-stretch: 70%; text-transform: uppercase; text-shadow: none; }
-.route { color: var(--red); font-weight: 650; }
 .small-board, .boardwrap { filter: none; }
 .result { padding: 16px; border-radius: var(--r); background: color-mix(in oklab, var(--ink) 6%, var(--surface)); }
 .result.up { box-shadow: inset 4px 0 0 var(--green); } .result.bad { box-shadow: inset 4px 0 0 var(--red); }
@@ -343,7 +342,6 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline-color:
 .rscores { background: linear-gradient(160deg, #181427, #0f0d19); box-shadow: inset 0 0 0 1px rgba(243, 241, 255, .1); }
 .rs.active::before { background: var(--act); box-shadow: 0 0 14px var(--act); }
 .rs.active b { text-shadow: 0 0 34px rgba(45, 255, 138, .4); }
-.route { color: var(--act); }
 .pick { text-shadow: 0 0 24px rgba(255, 197, 61, .4); color: var(--brass); }
 .result.up { box-shadow: inset 4px 0 0 var(--act); } .result.bad { box-shadow: inset 4px 0 0 var(--red); }
 .ranking tr.me td, .stats tr.me td { background: rgba(45, 255, 138, .12); box-shadow: inset 3px 0 0 var(--act); }

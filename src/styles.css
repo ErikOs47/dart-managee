@@ -41,7 +41,6 @@ select { background: var(--panel2); border: 1px solid var(--line); border-radius
 .chip { min-width: 44px; text-align: center; padding: 3px 6px; border-radius: 6px; background: var(--panel2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .chip.empty { color: var(--muted); }
 .chip.bust { background: #4a1f1b; color: var(--bad); }
-.route { color: var(--gold); font-size: 13px; min-height: 18px; }
 .pavg { color: var(--muted); font-size: 12px; }
 .stats { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--panel); border-radius: 10px; overflow: hidden; }
 .stats th, .stats td { padding: 4px 8px; text-align: right; border-bottom: 1px solid var(--line); }

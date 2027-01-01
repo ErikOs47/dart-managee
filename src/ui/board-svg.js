@@ -63,7 +63,7 @@ export function boardSvg(label = 'Dartscheibe: Tippe dorthin, wo dein Dart steck
   parts.push(`<circle r="${D(R.doubleOut)}" fill="url(#g-gloss)"/>`);
   return `<svg id="board" viewBox="${-VIEW} ${-VIEW} ${VIEW * 2} ${VIEW * 2}" role="img" aria-label="${esc(label)}">
     ${DEFS}${parts.join('')}
-    <g id="layer-darts"></g><g id="layer-aim"></g>
+    <g id="layer-way"></g><g id="layer-darts"></g><g id="layer-aim"></g>
   </svg>`;
 }
 
@@ -80,6 +80,15 @@ export function dartSvg({ x, y }, fresh = false) {
       <path d="M0 28V41" stroke="#04351c" stroke-width=".9"/>
     </g>
     <circle r="2.1" fill="#fff" stroke="#000" stroke-opacity=".6" stroke-width=".7"/></g></g>`;
+}
+
+/** Zielfeld des Finish-Wegs auf der Scheibe hervorheben (Spec aus core/targets.js). */
+export function wayTargetSvg(spec) {
+  if (spec.kind === 'B') return `<circle r="${D(R.bull)}" class="wayfield"/>`;
+  if (spec.kind === 'OB') return `<circle r="${(D(R.bull) + D(R.outerBull)) / 2}" class="wayfield ring" stroke-width="${D(R.outerBull) - D(R.bull)}"/>`;
+  const a = SEGMENTS.indexOf(spec.n) * 18;
+  const [r1, r2] = { T: [R.tripleIn, R.tripleOut], D: [R.doubleIn, R.doubleOut], S: [R.tripleOut, R.doubleIn] }[spec.kind];
+  return `<path d="${sector(D(r1), D(r2), a - 9, a + 9)}" class="wayfield"/>`;
 }
 
 /** Bildschirmposition → Scheibenkoordinaten (mm). */

@@ -95,3 +95,69 @@ export function routeKnown(rest, knowledge = 100) {
   if (info.darts.length === 1) return true; // direktes Doppel/Bull
   return buildKnowledge().get(rest) <= knownShare(knowledge) + 1e-9;
 }
+
+// --- Weg für die laufende Aufnahme ---------------------------------------------
+// Eigene Gewichte für den angezeigten Weg: gewohnte Doppel (D20, D16, D18, D12, D8 …) vor kleinen wie D2. Die Tabelle
+// oben bleibt, wie sie ist, denn nach ihr spielen die Gegner (Stärke ist damit abgestimmt).
+const LIKED = { 20: 0, 16: 0, 18: 0.5, 12: 0.5, 8: 0.4, 10: 0.6, 14: 0.9, 6: 1.6, 4: 1.7, 19: 1.6, 17: 2.4, 15: 2.2, 13: 2.4, 11: 2.5, 9: 2.6, 7: 2.6, 5: 2.7, 2: 2.7, 3: 3, 1: 4 };
+const shownCost = (s, isLast) => {
+  if (isLast) return s.kind === 'B' ? 2.2 : LIKED[s.n];
+  return { B: 2.6, D: 4, OB: 4 }[s.kind] ?? dartCost(s, false); // Doppel und 25 als Zwischendart nur, wenn es nicht anders geht
+};
+const shown = new Map();
+function shownRoute(rest, n) {
+  const key = rest * 4 + n;
+  if (shown.has(key)) return shown.get(key);
+  let best = null;
+  if (n === 1) {
+    const d = DOUBLES.find((s) => s.score === rest);
+    if (d) best = { darts: [d], cost: shownCost(d, true) };
+  } else {
+    for (const s of ALL_SPECS) {
+      const r = rest - s.score >= 2 ? shownRoute(rest - s.score, n - 1) : null;
+      const cost = r && r.cost + shownCost(s, false);
+      if (r && (!best || cost < best.cost - 1e-9)) best = { darts: [s, ...r.darts], cost };
+    }
+  }
+  shown.set(key, best);
+  return best;
+}
+/** Kürzester Weg mit höchstens n Darts, bei gleicher Länge der angenehmste. */
+function shownBest(rest, n) {
+  for (let k = 1; k <= n; k++) { const r = shownRoute(rest, k); if (r) return r; }
+  return null;
+}
+
+const SETUP_DARTS = ALL_SPECS.filter((s) => s.kind !== 'D');
+const plans = new Map();
+
+/**
+ * Was jetzt zu werfen ist, mit den Darts, die in der Aufnahme noch übrig sind.
+ * { finish: true, darts } = Weg zum Finish; { finish: false, darts, leave } = kein Finish mehr möglich, so stellst du dir
+ * den besten Rest für die nächste Aufnahme. null über 170 oder ohne sinnvollen Weg.
+ */
+export function finishPlan(rest, dartsLeft = 3) {
+  if (rest < 2 || rest > 170 || dartsLeft < 1) return null;
+  const key = rest * 4 + dartsLeft;
+  if (!plans.has(key)) {
+    const route = shownBest(rest, dartsLeft);
+    plans.set(key, route ? { finish: true, darts: route.darts, leave: 0 } : setupPlan(rest, dartsLeft));
+  }
+  return plans.get(key);
+}
+
+function setupPlan(rest, dartsLeft) {
+  let best = null;
+  const walk = (left, darts, cost) => {
+    if (darts.length === dartsLeft) {
+      const info = shownBest(left, 3);
+      if (!info) return;
+      const value = info.darts.length * 10 + info.cost + cost;
+      if (!best || value < best.value - 1e-9) best = { value, darts, leave: left };
+      return;
+    }
+    for (const s of SETUP_DARTS) if (left - s.score >= 2) walk(left - s.score, [...darts, s], cost + dartCost(s, false));
+  };
+  walk(rest, [], 0);
+  return best && { finish: false, darts: best.darts, leave: best.leave };
+}

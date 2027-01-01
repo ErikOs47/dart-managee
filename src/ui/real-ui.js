@@ -1,9 +1,9 @@
 // Real-Life-Match: Du wirfst am echten Board und tippst deine Aufnahmen ein, der Gegner wirft im Modell.
 // Alle Regeln liegen in core/reallife.js (RealMatch); die Ansicht sammelt nur Eingaben.
 import { RealMatch } from '../core/reallife.js';
-import { checkoutRoute } from '../core/checkout.js';
+import { checkoutRoute, finishPlan } from '../core/checkout.js';
 import { hitAt, makeHit } from '../core/board.js';
-import { boardSvg, dartSvg, toBoard, toDisplay, fromDisplay } from './board-svg.js';
+import { boardSvg, dartSvg, wayTargetSvg, toBoard, toDisplay, fromDisplay } from './board-svg.js';
 import { CameraController } from './camera-ui.js';
 import { keepAwake } from './wakelock.js';
 import { computeStats } from '../core/stats.js';
@@ -17,7 +17,7 @@ const DART_MS = 850; // Abstand der Gegner-Darts
 const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const MODES = [['zahl', 'Gesamt'], ['einzeln', 'Einzeln'], ['scheibe', 'Scheibe'], ['kamera', 'Kamera']];
 
-const routeText = (rest) => (rest <= 170 ? checkoutRoute(rest, 3)?.map((s) => s.label).join(' · ') ?? '' : '');
+const fieldName = (label) => (label === 'MISS' ? 'Miss' : label === 'BULL' ? 'Bull' : label);
 const pct = (v) => (v === null || v === undefined ? '–' : `${Math.round(v * 100)} %`);
 
 export class RealMatchView {
@@ -239,6 +239,28 @@ export class RealMatchView {
 
   // ---- Eingabe ohne Bildschirmtastatur: Gesamt (Tastenfeld) und Einzeln (Felder) ----
 
+  /**
+   * Weg für die Darts, die in dieser Aufnahme noch übrig sind (finishPlan), dazu `fresh`: Der letzte Dart ging woanders
+   * hin als geplant, der Weg ist also neu. Zählt in „Einzeln“ auch angetippte, noch nicht bestätigte Darts mit.
+   */
+  way() {
+    const m = this.m;
+    if (m.finished || m.current !== 0 || this.show) return null;
+    const thrown = m.turn.darts.map((d) => d.hit);
+    let rest = m.remaining[0];
+    if (this.input === 'einzeln') {
+      if (this.calcPicks().status !== 'open') return null;
+      for (const h of this.picks) { thrown.push(h); rest -= h.score; }
+    }
+    const left = 3 - thrown.length;
+    const plan = finishPlan(rest, left);
+    if (!plan) return null;
+    const last = thrown.at(-1);
+    const before = last && finishPlan(rest + last.score, left + 1);
+    let r = rest;
+    return { ...plan, fresh: !!before && before.darts[0].label !== last.label, steps: plan.darts.map((d, i) => { r -= d.score; return { label: fieldName(d.label), rest: r, last: plan.finish && i === plan.darts.length - 1 }; }) };
+  }
+
   resetEntry() { this.tot = ''; this.fdarts = 3; this.dtries = 0; this.picks = []; this.mult = 1; }
 
   /** Angetippte, noch nicht bestätigte Aufnahme: wird mitgespeichert, damit eine Pause auch sie nicht verliert. */
@@ -340,37 +362,44 @@ export class RealMatchView {
     return `<div class="actions"><button class="primary big" data-act="confirm" ${ok ? '' : 'disabled'}>${label}</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`;
   }
 
-  entryTotal(rest, mine) {
+  entryTotal(rest, mine, way) {
     if (this.m.turn.darts.length) return `<p class="muted small">Diese Aufnahme hat schon einzelne Darts.</p><div class="actions"><button class="primary" data-act="mode-einzeln">Einzeln weiter</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`;
     const c = this.calcTotal();
     const res = c.status === 'bust' ? '<b class="bad">Bust</b>' : c.status === 'finish' ? '<b class="up">Finish!</b>' : `<b>${c.left}</b>`;
     const fin = c.status === 'finish' ? `<div class="dtries"><span>Darts bis Finish</span>${[1, 2, 3].map((n) => `<button class="${this.fdarts === n ? 'primary' : 'ghost'}" data-act="fdarts" data-n="${n}">${n}</button>`).join('')}</div>` : '';
     const keys = ['7', '8', '9', '4', '5', '6', '1', '2', '3'].map((k) => `<button data-act="padt" data-k="${k}">${k}</button>`).join('');
-    return `<div class="tdisp two ${c.err ? 'bad' : ''}"><span><small>Aufnahme</small><b>${this.tot === '' ? '–' : this.tot}</b></span><span><small>Rest danach</small>${res}</span></div>
+    return `<div class="tdisp two ${way && this.tot === '' ? 'hasway' : ''} ${c.err ? 'bad' : ''}">${way && this.tot === '' ? wayBar(way) : `<span><small>Aufnahme</small><b>${this.tot === '' ? '–' : this.tot}</b></span><span><small>Rest danach</small>${res}</span>`}</div>
       ${c.err ? `<p class="bad small">${esc(c.err)}</p>` : ''}
       ${fin}${this.dtriesRow(rest)}
-      <div class="keypad">${keys}<button class="ghost" data-act="padt" data-k="back" aria-label="Löschen">⌫</button><button data-act="padt" data-k="0">0</button><span></span></div>
+      <div class="keypad ${rest <= 170 ? 'tight' : ''} ${fin ? 'fin' : ''}">${keys}<button class="ghost" data-act="padt" data-k="back" aria-label="Löschen">⌫</button><button data-act="padt" data-k="0">0</button><span></span></div>
       ${this.confirmRow(mine && this.tot !== '' && !c.err)}`;
   }
 
-  entryFields(mine) {
+  entryFields(mine, way) {
     const c = this.calcPicks();
     const slots = [0, 1, 2].map((i) => {
       if (i >= c.room) return `<div class="dslot off"><small>Dart ${i + 1}</small><b>✓</b><em></em></div>`;
       const h = this.picks[i];
+      const step = !h && way?.steps[i - this.picks.length];
+      if (step) return `<div class="dslot way ${way.finish ? '' : 'setup'} ${way.fresh ? 'fresh' : ''} ${i === this.picks.length ? 'on' : ''}"><small>${step.last ? 'Finish' : way.finish ? `Ziel ${i + 1}` : 'Stellen'}</small><b>${step.label}</b><em>${step.last ? '✓' : step.rest}</em></div>`;
       const on = i === this.picks.length && !c.full;
       const rs = c.after[i];
       const lab = h ? (h.label === 'MISS' ? 'Miss' : h.label) : '–';
       return `<div class="dslot ${on ? 'on' : ''} ${h && rs === null ? 'bad' : ''}"><small>Dart ${i + 1}</small><b>${lab}</b><em>${h ? (rs === null ? 'Bust' : rs === 0 ? 'Finish' : rs) : ''}</em></div>`;
     }).join('');
     const res = c.status === 'bust' ? '<b class="bad">Bust</b>' : c.status === 'finish' ? '<b class="up">Finish!</b>' : `<b>${c.left}</b>`;
-    const mults = [[1, 'Single'], [2, 'Double'], [3, 'Triple']].map(([v, l]) => `<button class="${this.mult === v ? 'primary' : 'ghost'} m${v}" data-act="mult" data-n="${v}">${l}</button>`).join('');
+    // das nächste Feld des Wegs leuchtet auf den Tasten
+    const next = way?.darts[0];
+    const nextKey = next && ({ B: 'bull', OB: 'outer' }[next.kind] ?? String(next.n));
+    const nextMult = next && ({ D: 2, T: 3, S: 1 }[next.kind] ?? 0);
+    const lit = (s) => (nextKey === String(s) ? 'class="next"' : '');
+    const mults = [[1, 'Single'], [2, 'Double'], [3, 'Triple']].map(([v, l]) => `<button class="${this.mult === v ? 'primary' : 'ghost'} m${v} ${nextMult === v && this.mult !== v ? 'next' : ''}" data-act="mult" data-n="${v}">${l}</button>`).join('');
     const dis = c.full ? 'disabled' : '';
-    const nums = Array.from({ length: 20 }, (_, i) => `<button data-act="seg" data-s="${i + 1}" ${dis}>${i + 1}</button>`).join('');
+    const nums = Array.from({ length: 20 }, (_, i) => `<button ${lit(i + 1)} data-act="seg" data-s="${i + 1}" ${dis}>${i + 1}</button>`).join('');
     return `<div class="dslots">${slots}<div class="dslot sum"><small>Rest</small>${res}<em>${c.sum ? `−${c.sum}` : ''}</em></div></div>
       <div class="mults">${mults}</div>
       <div class="segpad">${nums}
-        <button data-act="seg" data-s="outer" ${dis}>25</button><button data-act="seg" data-s="bull" ${dis}>Bull</button><button class="ghost" data-act="seg" data-s="miss" ${dis}>Miss</button><button class="ghost" data-act="seg" data-s="back" aria-label="Letzten Dart löschen" ${this.picks.length ? '' : 'disabled'}>⌫</button></div>
+        <button ${lit('outer')} data-act="seg" data-s="outer" ${dis}>25</button><button ${lit('bull')} data-act="seg" data-s="bull" ${dis}>Bull</button><button class="ghost" data-act="seg" data-s="miss" ${dis}>Miss</button><button class="ghost" data-act="seg" data-s="back" aria-label="Letzten Dart löschen" ${this.picks.length ? '' : 'disabled'}>⌫</button></div>
       ${this.confirmRow(mine && this.picks.length > 0, this.picks.length && !c.full ? 'Weiter (Rest Miss)' : 'Weiter ✓')}`;
   }
 
@@ -434,7 +463,7 @@ export class RealMatchView {
     // Spielstand je Spieler neben dem Namen, wie auf der Tafel: Sätze (falls gespielt) und Legs
     const won = (p) => `<i class="won">${f.setsToWin > 1 ? `<em>Sätze</em>${now.sets[p]}` : ''}<em>Legs</em>${now.legs[p]}</i>`;
     const names = [this.solo ? `Leg ${Math.min(m.legs[0] + 1, f.legsToWinSet)} von ${f.legsToWinSet}` : `Du${starter(0)}`, `${esc(this.oppName)}${starter(1)}`];
-    const route = routeText(rest);
+    const way = this.way();
     const o = (v) => (this.solo ? '' : `<td>${v}</td>`);
     this.root.innerHTML = `
       <main class="real">
@@ -450,8 +479,7 @@ export class RealMatchView {
             </div>
             ${sh ? this.showBox() : over ? this.resultBox() : `
               <div class="actions modes">${MODES.map(([k, l]) => `<button class="${this.input === k ? 'primary' : ''}" aria-pressed="${this.input === k}" data-act="mode-${k}">${l}</button>`).join('')}</div>
-              ${route ? `<p class="route">Dein Finish: ${esc(route)}</p>` : ''}
-              ${this.input === 'zahl' ? this.entryTotal(rest, mine) : this.input === 'einzeln' ? this.entryFields(mine) : `<div class="thrown">${[0, 1, 2].map((i) => `<span class="${i === m.turn.darts.length ? 'on' : m.turn.darts[i] ? 'hit' : ''}">${m.turn.darts[i] ? esc(m.turn.darts[i].hit.label) : i + 1}</span>`).join('')}${this.input === 'scheibe' ? '<b id="pick"></b>' : ''}${this.input === 'kamera' ? '' : info('Der Dart steckt genau dort, wo du tippst. Zum Korrigieren den Finger auf der Scheibe lassen und ziehen; beim Loslassen zählt der Dart. Bust, Finish und Doppelversuche erkennt die App selbst. Triple- und Doppelring sind zum Tippen breiter gezeichnet als am echten Board.', 'Scheibe')}</div>
+              ${this.input === 'zahl' ? this.entryTotal(rest, mine, way) : this.input === 'einzeln' ? this.entryFields(mine, way) : `<div class="thrown">${this.thrownSlots(way)}${this.input === 'scheibe' ? `<b id="pick" data-hint="${way ? wayHint(way) : ''}"></b>` : ''}${this.input === 'kamera' ? '' : info('Der Dart steckt genau dort, wo du tippst. Zum Korrigieren den Finger auf der Scheibe lassen und ziehen; beim Loslassen zählt der Dart. Bust, Finish und Doppelversuche erkennt die App selbst. Triple- und Doppelring sind zum Tippen breiter gezeichnet als am echten Board.', 'Scheibe')}</div>
                 ${this.input === 'scheibe' ? `<div class="small-board">${boardSvg()}</div><div class="actions"><button data-act="miss" ${mine ? '' : 'disabled'}>Fehlwurf / Abpraller</button><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>` : `<div id="camhost"></div><div class="actions"><button class="ghost" data-act="undo" ${this.history.length ? '' : 'disabled'}>↶ Rückgängig</button></div>`}`}
               ${this.error ? `<p class="bad">${esc(this.error)}</p>` : ''}
               `}
@@ -479,6 +507,17 @@ export class RealMatchView {
     if (!m.finished && this.input === 'kamera') this.cam.attach(this.root.querySelector('#camhost'));
   }
 
+  /** Dart-Felder über Scheibe und Kamera: geworfene Darts, danach die Ziele des Wegs. */
+  thrownSlots(way) {
+    const darts = this.m.turn.darts;
+    return [0, 1, 2].map((i) => {
+      const on = i === darts.length ? 'on' : '';
+      if (darts[i]) return `<span class="hit">${esc(fieldName(darts[i].hit.label))}</span>`;
+      const step = way?.steps[i - darts.length];
+      return step ? `<span class="way ${way.finish ? '' : 'setup'} ${way.fresh ? 'fresh' : ''} ${on}">${step.label}</span>` : `<span class="${on}">${i + 1}</span>`;
+    }).join('');
+  }
+
   /** Restpunkte, die sich gerade geändert haben, springen kurz an. */
   moveScores(remaining) {
     const now = [...remaining];
@@ -492,6 +531,8 @@ export class RealMatchView {
     const svg = this.root.querySelector('#board');
     if (!svg) return;
     const layer = svg.querySelector('#layer-darts');
+    const way = this.way();
+    if (way) svg.querySelector('#layer-way').innerHTML = wayTargetSvg(way.darts[0]);
     // Darts ohne Position (Fehlwurf-Knopf, aus „Einzeln“ übernommen) haben keinen Ort auf der Scheibe
     const darts = this.m.turn.darts;
     layer.innerHTML = darts.map((d, i) => (!d.x && !d.y && d.hit.label !== 'BULL' ? '' : dartSvg(toDisplay(d), i === darts.length - 1))).join('');
@@ -550,6 +591,10 @@ export class RealMatchView {
       ${acts}</div>`;
   }
 }
+
+const wayHint = (w) => (w.finish ? (w.fresh ? 'Neuer Weg' : 'Dein Weg') : `Stell dir ${w.leave}`);
+/** Weg im Anzeigefeld der Gesamteingabe, solange noch nichts eingetippt ist. */
+const wayBar = (w) => `<span class="waybar"><small>${wayHint(w)}</small><span>${w.steps.map((s) => `<b class="${w.finish ? '' : 'setup'} ${s.last ? 'last' : ''}">${s.label}</b>`).join('<i>›</i>')}</span></span>`;
 
 /** Ton an/aus im Match. */
 function soundButton() {

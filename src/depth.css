@@ -201,7 +201,17 @@ main.real { padding: 0 14px calc(30px + env(safe-area-inset-bottom)); }
 @keyframes bump { 0% { transform: translateY(-34%) scale(1.12); opacity: 0; filter: blur(3px); } 60% { transform: translateY(3%) scale(1.03); opacity: 1; filter: none; } 100% { transform: none; } }
 .actions.modes { gap: 8px; margin: 4px 0 6px; }
 .modes button, .modes button.primary { --h: 3px; min-height: 38px; padding: 0 2px; font-size: 14px; }
-.route { margin: 0; padding: 8px 12px; border-radius: 10px; font-size: 15px; background: var(--well); box-shadow: var(--sunk); text-shadow: 0 0 14px rgba(45, 255, 138, .5); }
+/* Weg zum Finish: Ziele golden, letztes Doppel grün, „Stellen“ blau; nächstes Feld leuchtet auf Tasten und Scheibe */
+.tdisp.two.hasway { grid-template-columns: 1fr; } .waybar > span { display: flex; align-items: baseline; gap: 12px; } .waybar i { font-style: normal; font-size: 18px; color: var(--ink2); }
+.tdisp.two > .waybar b { font-size: 46px; color: var(--brass); text-shadow: 0 0 18px rgba(255, 197, 61, .55); } .tdisp.two > .waybar b.last { color: var(--act); text-shadow: 0 0 18px rgba(45, 255, 138, .55); } .tdisp.two > .waybar b.setup { color: var(--blue); }
+.dslot.way { box-shadow: var(--sunk), inset 0 0 0 1.5px rgba(255, 197, 61, .4); } .dslot.way b, .thrown span.way { color: var(--brass); text-shadow: 0 0 16px rgba(255, 197, 61, .55); }
+.dslot.way.on { box-shadow: var(--sunk), inset 0 0 0 2px var(--brass), 0 0 18px rgba(255, 197, 61, .4); } .dslot.way small { color: var(--brass); }
+.dslot.way.setup b, .dslot.way.setup small, .thrown span.way.setup { color: var(--blue); text-shadow: none; } .dslot.way.setup { box-shadow: var(--sunk), inset 0 0 0 1.5px rgba(56, 217, 255, .45); }
+.dslot.way.fresh b, .thrown span.way.fresh { animation: newway .5s var(--ease) both; } @keyframes newway { 0% { transform: translateY(-14px) scale(1.35); opacity: 0; } 60% { transform: none; opacity: 1; } }
+.segpad button.next, .mults button.next { box-shadow: var(--rim), 0 var(--h) 0 var(--side), inset 0 0 0 2px var(--brass), 0 0 16px rgba(255, 197, 61, .55); color: var(--brass); }
+.wayfield { fill: var(--brass); fill-opacity: .95; stroke: #fff; stroke-width: 3.5; filter: drop-shadow(0 0 7px var(--brass)); pointer-events: none; animation: waypulse 1.3s ease-in-out infinite alternate; } .wayfield.ring { fill: none; stroke: var(--brass); stroke-opacity: .95; } @keyframes waypulse { to { opacity: .6; } }
+.real .keypad.tight { gap: 7px 8px; } .real .keypad.tight button { min-height: 39px; } .real .keypad.fin { gap: 5px 8px; } .real .keypad.fin button { min-height: 34px; } .real .dtries button { min-height: 34px; min-width: 40px; } .real .dtries .info { flex: none; min-width: 0; min-height: 0; } .real .dtries > span { white-space: nowrap; }
+.thrown #pick:empty::before { content: attr(data-hint); font-size: 14px; font-weight: 650; font-stretch: 100%; color: var(--ink2); text-shadow: none; }
 .tdisp { border: 0; padding: 5px 0 3px; background: repeating-linear-gradient(0deg, rgba(255, 255, 255, .022) 0 1px, transparent 1px 3px), var(--well); box-shadow: inset 0 3px 8px #000, inset 0 0 0 1.5px color-mix(in oklab, var(--act) 65%, transparent), 0 1px 0 rgba(255, 255, 255, .09); }
 .tdisp b { text-shadow: 0 0 16px rgba(45, 255, 138, .7); }
 .tdisp.bad { box-shadow: inset 0 3px 8px #000, inset 0 0 0 1.5px var(--red); } .tdisp.bad b { text-shadow: 0 0 16px rgba(255, 61, 119, .6); }
@@ -267,7 +277,7 @@ main.drill { max-width: 560px; padding: 0 20px calc(40px + env(safe-area-inset-b
 .tdisp.two b.up { color: var(--act) !important; } .tdisp.two b.bad { color: var(--red) !important; }
 .thrown { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .thrown span { display: grid; place-items: center; min-width: 50px; height: 38px; padding: 0 6px; border-radius: 10px; font-size: 17px; font-weight: 700; color: #5b6470; background: var(--well); box-shadow: var(--sunk); }
-.thrown span.on { box-shadow: var(--sunk), inset 0 0 0 1.5px var(--act); } .thrown #pick { flex: 1; text-align: right; font-size: 24px; font-weight: 800; font-stretch: 70%; color: var(--brass); text-shadow: 0 0 16px rgba(255, 197, 61, .5); } .thrown .info { margin-left: auto; } .thrown #pick:not(:empty) + .info { margin-left: 4px; }
+.thrown span.on { box-shadow: var(--sunk), inset 0 0 0 1.5px var(--act); } .thrown span.way { min-width: 58px; height: 42px; font-size: 24px; font-weight: 850; font-stretch: 70%; box-shadow: var(--sunk), inset 0 0 0 1.5px rgba(255, 197, 61, .4); } .thrown span.way.on { box-shadow: var(--sunk), inset 0 0 0 2px var(--brass), 0 0 16px rgba(255, 197, 61, .4); } .thrown #pick { flex: 1; text-align: right; font-size: 24px; font-weight: 800; font-stretch: 70%; color: var(--brass); text-shadow: 0 0 16px rgba(255, 197, 61, .5); } .thrown .info { margin-left: auto; } .thrown #pick:not(:empty) + .info { margin-left: 4px; }
 .thrown span.hit { color: var(--ink); }
 .real .segpad { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 6px; } .real .segpad button { min-height: 44px; font-size: 18px; } .real .segpad [data-s="back"] { grid-column: auto; } .real .segpad [data-s="bull"], .real .segpad [data-s="miss"] { font-size: 14px; }
 .real .dslot { min-height: 0; padding: 6px 4px 5px; } .real .dslot b { font-size: 26px; } .real .mults button { min-height: 40px; }
@@ -280,6 +290,7 @@ main.drill { max-width: 560px; padding: 0 20px calc(40px + env(safe-area-inset-b
 ul.log { font-size: 14px; } ul.log > li > b:first-child { font-size: 16px; color: var(--ink); } .feed > li > b:first-child { font-size: 14px; }
 .ranking td:first-child, .ranking th:first-child { width: 28px; text-align: left; } .stats th { letter-spacing: .04em; } .stats th, .stats td { padding-right: 6px; } .panel .stats { font-size: 13.5px; }
 
+@media (max-width: 380px) { .real .dtries { font-size: 12px; gap: 5px; } .real .dtries button { min-width: 36px; } }
 @media (max-height: 655px) and (max-width: 600px) {     /* kleine Handys: alle Tasten ohne Scrollen */
   .real .segpad button { min-height: 37px; } .real .keypad button { min-height: 44px; } .real .rs b { font-size: 44px; } .real .rs { padding-block: 6px; } button.big { min-height: 48px; }
 }
@@ -288,5 +299,6 @@ ul.log { font-size: 14px; } ul.log > li > b:first-child { font-size: 16px; color
   *, *::before, *::after { transition: none !important; }
   .rs b.bump, .stuck.fresh, .infocard, .infopop, .mgrid { animation: none !important; }
   .toast, .callout b { animation-name: calm; }
+  .wayfield, .dslot.way.fresh b, .thrown span.way.fresh { animation: none; }
   @keyframes calm { 0%, 92% { opacity: 1; } 100% { opacity: 0; } }
 }
