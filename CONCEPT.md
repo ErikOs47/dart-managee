@@ -279,14 +279,14 @@ Die Welt startet mit 258 echten Spielern (Stand 3. Januar 2027); 222 erfundene S
 |---|---|---|
 | Name, Rang, Preisgeld | Order of Merit, dartsrankings.com | 258 von 258 |
 | Land | Wikipedia (Tourkarten-Liste, Turnierseiten), für alle 128 Tourkarten gegengeprüft | 258 von 258 |
-| Average | einfaches Mittel der Match-Averages aus den Wikipedia-Seiten der PDC-Turniere 2026 bis zur WM 2027 | @AVG@ von 258 |
-| Geburtsdatum | Wikipedia-Spielerseiten | @BORN@ von 258 |
+| Average | einfaches Mittel der Match-Averages aus den Wikipedia-Seiten der PDC-Turniere 2026 bis zur WM 2027 | 228 von 258 |
+| Geburtsdatum | Wikipedia-Spielerseiten | 149 von 258 |
 | Tourkarte bis Ende 2027 | Karten aus Q-School 2026, Challenge und Development Tour 2025 | 33 |
 
 - **Kein offizieller Saisonwert:** Wikipedia nennt Averages nicht für jedes Match. Vergleich mit den veröffentlichten Werten vom August 2026 (dartsnews.com): Littler 101,9 (101,9), Humphries 100,0 (101,1), Price 99,0 (99,4), Nijman 98,0 (97,6), van Gerwen 96,8 (96,8), Doets 96,6 (96,6).
 - **Geschätzt:** Doppelstärke, Konstanz, Mental, Ausdauer, Talent und Alterungsprofil (keine frei nutzbare Quelle); fehlende Averages aus dem Rang (Ø = 101,2 − 1,63 · log2(Rang), ab Platz 64 steiler, an die Daten angepasst), bei wenigen Matches Mischung aus beidem (6 Matches Gewicht für den Rang). Im Profil eines Spielers steht, was geschätzt ist.
 - **Startrangliste:** Die 104 Wochen Vorgeschichte werden simuliert und je Spieler auf das echte Preisgeld skaliert. So stimmt der Startrang genau, und das Geld läuft nach und nach aus. Ab Woche 1 entscheidet die Simulation.
-- **Nachwuchs:** bleibt erfunden, ist neben den echten Profis aber stärker als zuvor (`REAL_YOUTH`), sonst verflacht die Spitze. Gemessen über 15 Jahre: Stärke auf Platz 1/16/64/128 von 100/95/92/89 auf 100/95/92/87, noch rund 90 echte Profis aktiv.
+- **Nachwuchs:** bleibt erfunden, ist neben den echten Profis aber stärker als zuvor (`REAL_YOUTH`), sonst verflacht die Spitze. Gemessen über 15 Jahre: Stärke auf Platz 1/16/64/128 von 100/95/92/89 auf rund 100/96/91/86, noch 80 bis 90 echte Profis aktiv.
 - **Weltstärke:** Unter echten Profis liegen Platz 1 und Platz 250 nur rund 15 Average-Punkte auseinander. `worldCurve` legt jede Stärke nach ihrem Platz im Feld auf die Verteilung der früheren Welt, damit der Weg vom Amateur zur Spitze für den Spieler gleich lang bleibt (Gegner-Averages je Turnier vorher/nachher höchstens 2 Punkte auseinander im Mittel). „Echte Welt“ nutzt die Averages unverändert.
 - **Laufende Karrieren** behalten ihre Welt, bis der Spieler den Tausch bestätigt (`withRealPros`): Woche, eigene Werte, Preisgeld, Tourkarte, Anmeldungen und Siege bleiben; Siegerlisten und Jahreswertungen der erfundenen Spieler entfallen.
 

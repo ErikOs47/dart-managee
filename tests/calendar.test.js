@@ -101,7 +101,9 @@ describe('Felder', () => {
     expect(pro).toHaveLength(128);
     expect(pro.filter((id) => card.get(id)).length).toBeGreaterThanOrEqual(120);
     for (const id of f.find((x) => x.ev.id === 'amateur').entrants) expect(card.get(id)).toBe(false);
-    for (const id of f.find((x) => x.ev.id === 'challenge').entrants) expect(card.get(id)).toBe(false);
+    // Challenge Tour liegt in Woche 1: dort gilt die Rangliste dieser Woche (bis Woche 15 läuft altes Preisgeld aus)
+    const early = new Map(rankTable(V.players, V.ledger, 1, V.cards).map((r) => [r.id, r.tourCard]));
+    for (const id of f.find((x) => x.ev.id === 'challenge').entrants) expect(early.get(id)).toBe(false);
   });
   it('World Grand Prix: die Top 32 der Rangliste, Grand Slam 32 in Setztöpfen, Liga 8', () => {
     const table = rankTable(W.players, W.ledger, 38, W.cards);
