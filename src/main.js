@@ -5,12 +5,12 @@ import './depth.css';
 import { FORMATS } from './core/match.js';
 import { OPPONENTS } from './core/opponents.js';
 import { esc, info, installInfo, ask, askText, tell, toast } from './ui/dom.js';
-import { TrainingView, CAREER_KEY, seasonText } from './ui/career-ui.js';
+import { TrainingView, CAREER_KEY, REAL_TEXT, seasonText } from './ui/career-ui.js';
 import { rankTable } from './core/ranking.js';
 import { finOf, settleWeek, canAfford, eventCost, refreshExhibitions, settleExhibition } from './core/economy.js';
-import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, leaveEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
+import { createWorld, withRealPros, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, leaveEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { toMatchPlayer } from './core/player.js';
-import { makeScale, scaleOpponent, avgFromRating, DEFAULT_SCALE } from './core/scale.js';
+import { makeScale, withCurve, scaleOpponent, avgFromRating, DEFAULT_SCALE } from './core/scale.js';
 import { makeMatchRecord, recordMatch } from './core/history.js';
 import { listSlots, createSlot, activate, deleteSlot, renameSlot, exportSlot, importSlot } from './core/saves.js';
 import { RealMatch, createRealCareer, recordSession, matchSession, humanStats, scaleFormat, finishTest, GHOST, TEST_LEGS, CAREER_VERSION } from './core/reallife.js';
@@ -78,6 +78,20 @@ function bookEconomy(career, world, r) {
   return { ...career, fin: refreshExhibitions(settled, { week: world.week, seed: career.seed, pool, rank }) };
 }
 
+/** Laufende Karriere: erfundene Spieler gegen echte Profis tauschen (nach Rückfrage). */
+async function swapRealPros() {
+  const meta = loadRealSaved()?.meta;
+  if (loadWorld()?.session || meta?.world || meta?.exhibition) return tell('Gerade nicht möglich', 'Spiel zuerst das offene Turnier oder Match zu Ende.');
+  if (await ask('Echte Profis einsetzen?', REAL_TEXT, { ok: 'Einsetzen' }) !== 'ok') return;
+  const world = loadWorld();
+  const career = loadCareer();
+  if (!world || !career || world.real || world.session) return;
+  saveWorld(withRealPros(world));
+  saveCareer(career.fin ? { ...career, fin: { ...career.fin, exhib: [] } } : career);
+  openTraining();
+  toast('Die echten Profis sind auf der Tour', 'good');
+}
+
 function openTraining() {
   view?.destroy();
   window.scrollTo(0, 0);
@@ -103,6 +117,7 @@ function openTraining() {
       return { ...r, career };
     },
     onEnter: (week, evId, on = true) => { world = on ? enterEvent(world, week, evId) : leaveEvent(world, week, evId); saveWorld(world); return world; },
+    onRealPros: () => swapRealPros(),
     onPlayWorld: (c) => startRealWorld(world, c),
     onPlayLiga: (c) => startRealLiga(c, world.week),
     onLigaSkip: () => { if (loadRealSaved()?.meta?.liga) localStorage.removeItem(REAL_SAVE_KEY); },
@@ -129,7 +144,8 @@ function openTraining() {
 // ---- Real-Life: eigene Aufnahmen eintippen, Gegner simuliert ---------------------------------------
 
 // Weltskalierung (core/scale.js): fehlt sie (ältere Karriere), wird sie aus den aktuellen Werten festgelegt und gespeichert
-function scaleFor(career) {
+function scaleFor(career) { return withCurve(plainScale(career), loadWorld()); }
+function plainScale(career) {
   if (career.scale) return career.scale;
   if (!career.real || (career.real.test && !career.real.test.done)) return null;
   const w = loadWorld();

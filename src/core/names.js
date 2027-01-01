@@ -40,3 +40,8 @@ export function pickCountry(rng) {
   for (const c of COUNTRIES) { x -= c.weight; if (x < 0) return c; }
   return COUNTRIES[0];
 }
+
+// Weitere Länder echter Profis (src/data/pros.js); für sie gibt es keine erfundenen Namen
+const MORE = { 'GB-NIR': 'Nordirland', SE: 'Schweden', NO: 'Norwegen', FI: 'Finnland', IS: 'Island', CZ: 'Tschechien', SK: 'Slowakei', HU: 'Ungarn', HR: 'Kroatien', SI: 'Slowenien', LV: 'Lettland', LT: 'Litauen', EE: 'Estland', CH: 'Schweiz', FR: 'Frankreich', IT: 'Italien', PT: 'Portugal', GI: 'Gibraltar', CA: 'Kanada', NZ: 'Neuseeland', ZA: 'Südafrika', KE: 'Kenia', PH: 'Philippinen', HK: 'Hongkong', CN: 'China', IN: 'Indien', SG: 'Singapur', TW: 'Taiwan', MO: 'Macau', MT: 'Malta', BG: 'Bulgarien', RO: 'Rumänien', RS: 'Serbien', UA: 'Ukraine', BR: 'Brasilien', AR: 'Argentinien', MN: 'Mongolei', BH: 'Bahrain', SA: 'Saudi-Arabien', IL: 'Israel', GR: 'Griechenland', TR: 'Türkei' };
+/** Ländername zum Code. */
+export const countryName = (code) => COUNTRIES.find((c) => c.code === code)?.name ?? MORE[code] ?? code;
