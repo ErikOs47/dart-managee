@@ -103,7 +103,7 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 
 **Umgesetzt:**
 
-- **Pool:** 480 fiktive Spieler aus 14 Länderpools (Silbennamen, einmalig). Start: Alter 16–66, Wert = Potenzial × `careerProgress(Alter)` (bis 34, danach flach) minus bisheriger Abbau nach Alterungsprofil; Auswahleffekt: wer mit 40+ noch spielt, hat meist ein günstiges Profil, ab 45 auch mehr Talent; Spitze Ø ~97, Tourkarten-Grenze (Platz 128) ~71, Median ~63. Normale Talente 10–90; Wunderkinder (Talent 95–100) im Nachwuchs mit 0,4 % je Spieler ≈ eines in 5 Jahren.
+- **Pool** (Stand vor 7h; gilt weiter für die Auffüller und den Nachwuchs): 480 fiktive Spieler aus 14 Länderpools (Silbennamen, einmalig). Start: Alter 16–66, Wert = Potenzial × `careerProgress(Alter)` (bis 34, danach flach) minus bisheriger Abbau nach Alterungsprofil; Auswahleffekt: wer mit 40+ noch spielt, hat meist ein günstiges Profil, ab 45 auch mehr Talent; Spitze Ø ~97, Tourkarten-Grenze (Platz 128) ~71, Median ~63. Normale Talente 10–90; Wunderkinder (Talent 95–100) im Nachwuchs mit 0,4 % je Spieler ≈ eines in 5 Jahren.
 - **Entwicklung:** alle Spieler laufen jede Woche durch dieselbe `advanceWeek`-Logik wie der Mensch (Standardplan), die Welt altert also nach denselben Regeln.
 - **Turniere:** seit Phase 4 nach Kalender (siehe Abschnitt 6); Phase 3 hatte ein einziges Wochenturnier „Pro Open“.
 - **Rangliste:** Preisgeld der letzten 104 Wochen, Gleichstand nach Stärke; Tourkarte = Top 64 + Q-School-Karten (zusammen höchstens 128). 104 Wochen Vorgeschichte werden beim Erzeugen gespielt, damit die Rangliste vom ersten Tag an aussagekräftig ist (Rangkorrelation mit der Stärke > 0,6, getestet).
@@ -271,6 +271,25 @@ Termine und Orte folgen dem PDC-Kalender 2027; Spielwoche 1 ist der 4. bis 10. J
   Rang 128 ≈ 36.500 → 35.000; 126 Tourkarten wie zuvor.
 - Alte Spielstände laufen weiter; Siege im früheren „Premier Open“ bleiben in der Chronik.
 
+## 7h. Echte Profis (`data/pros.js`, `realworld.js`)
+
+Die Welt startet mit 258 echten Spielern (Stand 3. Januar 2027); 222 erfundene Spieler füllen die 480 Plätze unterhalb der Profis auf.
+
+| Angabe | Herkunft | Abdeckung |
+|---|---|---|
+| Name, Rang, Preisgeld | Order of Merit, dartsrankings.com | 258 von 258 |
+| Land | Wikipedia (Tourkarten-Liste, Turnierseiten), für alle 128 Tourkarten gegengeprüft | 258 von 258 |
+| Average | einfaches Mittel der Match-Averages aus den Wikipedia-Seiten der PDC-Turniere 2026 bis zur WM 2027 | 228 von 258 |
+| Geburtsdatum | Wikipedia-Spielerseiten | 149 von 258 |
+| Tourkarte bis Ende 2027 | Karten aus Q-School 2026, Challenge und Development Tour 2025 | 33 |
+
+- **Kein offizieller Saisonwert:** Wikipedia nennt Averages nicht für jedes Match. Vergleich mit den veröffentlichten Werten vom August 2026 (dartsnews.com): Littler 101,9 (101,9), Humphries 100,0 (101,1), Price 99,0 (99,4), Nijman 98,0 (97,6), van Gerwen 96,8 (96,8), Doets 96,6 (96,6).
+- **Geschätzt:** Doppelstärke, Konstanz, Mental, Ausdauer, Talent und Alterungsprofil (keine frei nutzbare Quelle); fehlende Averages aus dem Rang (Ø = 101,2 − 1,63 · log2(Rang), ab Platz 64 steiler, an die Daten angepasst), bei wenigen Matches Mischung aus beidem (6 Matches Gewicht für den Rang). Im Profil eines Spielers steht, was geschätzt ist.
+- **Startrangliste:** Die 104 Wochen Vorgeschichte werden simuliert und je Spieler auf das echte Preisgeld skaliert. So stimmt der Startrang genau, und das Geld läuft nach und nach aus. Ab Woche 1 entscheidet die Simulation.
+- **Nachwuchs:** bleibt erfunden, ist neben den echten Profis aber stärker als zuvor (`REAL_YOUTH`), sonst verflacht die Spitze. Gemessen über 15 Jahre: Stärke auf Platz 1/16/64/128 von 100/95/92/89 auf rund 100/96/91/86, noch 80 bis 90 echte Profis aktiv.
+- **Weltstärke:** Unter echten Profis liegen Platz 1 und Platz 250 nur rund 15 Average-Punkte auseinander. `worldCurve` legt jede Stärke nach ihrem Platz im Feld auf die Verteilung der früheren Welt, damit der Weg vom Amateur zur Spitze für den Spieler gleich lang bleibt (Gegner-Averages je Turnier vorher/nachher höchstens 2 Punkte auseinander im Mittel). „Echte Welt“ nutzt die Averages unverändert.
+- **Laufende Karrieren** behalten ihre Welt, bis der Spieler den Tausch bestätigt (`withRealPros`): Woche, eigene Werte, Preisgeld, Tourkarte, Anmeldungen und Siege bleiben; Siegerlisten und Jahreswertungen der erfundenen Spieler entfallen.
+
 ## 8. Technische Architektur
 
 Vanilla-JavaScript (ES-Module), Vite, Vitest. Kein UI-Framework (wie im Schwesterprojekt). Zielplattform: Desktop-Browser, später als PWA.
@@ -340,7 +359,7 @@ core/save.js        Versionierung und Migration der Spielstände
 | Wurfmodell wirkt zu „glatt“ oder zu frustrierend | Kalibrierbänder im Test; Streuungsanzeige macht Verluste nachvollziehbar; weitere Realismus-Features (Bounce-outs, Müdigkeitskurven) in Phase 7 |
 | Welt mit Hunderten Spielern wird langsam | `quicksim`, Simulation nur für anstehende Spiele, Web-Worker bei Bedarf |
 | Balancing der Karriere (Zeit bis zur Spitze) | Zielwert: 10–15 Spielzeit-Jahre bis zur Nummer 1; Simulationsläufe „bester Verlauf / Durchschnitt / schlechter Verlauf“ im Test |
-| Rechtliches | ausschließlich fiktive Namen, Marken und Turniere |
+| Rechtliches | Seit 7g echte Turniernamen, seit 7h echte Spielernamen mit Statistiken: privates Hobbyprojekt ohne Gewinnabsicht, aber Seite und Repository sind öffentlich. Vor einer Weitergabe oder Veröffentlichung im größeren Rahmen klären (Namensrecht der Spieler, Marken der PDC). Keine Fotos, Logos oder Originaltöne. |
 | Spielstand-Kompatibilität | Versionsnummer + Migrationstests ab der ersten Karriere-Version |
 
 **Annahmen, die du bestätigen solltest:** Sprache der Oberfläche ist Deutsch; eine Karriere dauert viele Jahre (Zeitraffer pro Woche mit Unterbrechung bei Ereignissen); das Spiel ist nicht für Mobilgeräte optimiert (Phase 7).

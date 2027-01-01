@@ -11,7 +11,8 @@ import { createRng } from './rng.js';
 import { ATTRS, createPlayer, learningAge, advanceWeek, adaptivePlan, overall, weekRng, makeAging, makeTraits, capOf, cumulativeDecay } from './player.js';
 import { createTournament, runTournament, reportMatch, pendingMatch, seedOrder } from './tournament.js';
 import { weekEvents, eventInfo, entryList, slotOf, assignFields, eligibility, EVENTS, CARD_WEEKS, yearWeek, YEAR } from './calendar.js';
-import { COUNTRIES, makeName, pickCountry } from './names.js';
+import { countryName, makeName, pickCountry } from './names.js';
+import { proList, proValues, realLedger, FILL_MAX } from './realworld.js';
 import { rankTable, RANKING_WEEKS } from './ranking.js';
 
 export const WORLD_VERSION = 2;
@@ -21,6 +22,8 @@ export const WORLD_PRODIGY_CHANCE = 0.004; // pro Nachwuchsspieler (Wunderkinder
 export const MAX_AGE = 70; // harte Obergrenze; reale Spieler hören meist früher auf, wenn sie nicht mehr mithalten
 export const RETIRE = { scale: 2 }; // Stellschraube: Karriereende-Neigung insgesamt
 const NEWS_KEEP = 80;
+export const REAL_YOUTH = { mean: 62, lift: 8 };
+const FILL_MEAN = 45; // mittleres Talent der Auffüller in der Welt mit echten Profis
 const RESULTS_KEEP = 60;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -47,7 +50,7 @@ function randomStyle(rng) {
 }
 
 /** Ein Weltspieler. `kind`: 'normal' | 'prodigy'. Werte folgen Alter und Potenzial (careerProgress). */
-function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55, survivor = false }) {
+function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55, lift = 0, survivor = false }) {
   const country = pickCountry(rng);
   const name = makeName(country, rng, names);
   let talent;
@@ -57,7 +60,7 @@ function makeWorldPlayer(world, rng, names, { age, kind = 'normal', mean = 55, s
     talent = Math.round(clamp(mean + rng.gauss() * 18, 10, 90));
     // Wer mit 45+ noch mithält, war meist auch ein überdurchschnittliches Talent (zweite Ziehung, die bessere zählt)
     if (survivor && age >= 45) talent = Math.max(talent, Math.round(clamp(mean + rng.gauss() * 18, 10, 90)));
-    potential = Math.round(clamp(45 + talent * 0.5 + rng.gauss() * 4, 40, 98)); }
+    potential = Math.round(clamp(45 + lift + talent * 0.5 + rng.gauss() * 4, 40, 98)); }
   const traits = makeTraits(rng);
   // Frühentwickler sind in jungen Jahren weiter, Spätzünder weiter hinten (Zeitstauchung der Lernkurve)
   const progress = kind === 'prodigy' ? clamp(0.82 + rng.next() * 0.1, 0, 1) : clamp(careerProgress(learningAge(age, traits.maturity).eff) + rng.gauss() * 0.03, 0.3, 1);
@@ -82,18 +85,63 @@ const hashSeed = (seed, week, k) => (seed ^ Math.imul(week + 4096, 0x9e3779b1) ^
 
 /**
  * Neue Welt mit `size` KI-Spielern; 104 Wochen Vorgeschichte (Kalender ohne Entwicklung) füllen die Rangliste.
+ * real: echte Profis besetzen die Spitze (realworld.js), erfundene Spieler füllen auf; false = nur erfundene Spieler.
  * week: Startwoche; > 0, wenn eine laufende Karriere eine neue Welt braucht (z. B. Import aus einer alten Version).
  */
-export function createWorld({ seed = 1, size = 480, week = 0 } = {}) {
+export function createWorld({ seed = 1, size = 480, week = 0, real = true, firstId = 1 } = {}) {
   const rng = createRng(seed);
-  let world = { v: WORLD_VERSION, seed, size, week, nextId: 1, players: [], retired: [], ledger: [], news: [], history: [], results: [], cards: {}, qualified: [], entries: {}, session: null };
+  let world = { v: WORLD_VERSION, seed, size, week, nextId: firstId, players: [], retired: [], ledger: [], news: [], history: [], results: [], cards: {}, qualified: [], entries: {}, session: null };
   const names = new Set();
-  for (let i = 0; i < size; i++) world.players.push(makeWorldPlayer(world, rng, names, { age: sampleAge(rng), survivor: true }));
+  if (real) for (const pro of proList().slice(0, size)) { names.add(pro.name); world.players.push(makePro(pro, rng)); }
+  while (world.players.length < size) {
+    const p = makeWorldPlayer(world, rng, names, { age: sampleAge(rng), survivor: true, mean: real ? FILL_MEAN : 55 });
+    world.players.push(real ? { ...p, ratings: Object.fromEntries(ATTRS.map((a) => [a, Math.min(p.ratings[a], FILL_MAX)])) } : p);
+  }
   for (let w = week - RANKING_WEEKS; w < week; w++) {
     const run = runEvents(world, w, world.players);
     world = settle(world, w, world.players, run.done, { quiet: true }).world;
   }
+  if (real) {
+    world.real = true;
+    world.ledger = realLedger(world.ledger, world.players, week);
+    world.cards = Object.fromEntries(world.players.filter((p) => p.pro?.card).map((p) => [p.id, week + YEAR])); // echte Karten der Saison 2026, gültig bis Ende 2027
+  }
   return world;
+}
+
+/** Profi aus den echten Daten (realworld.js). */
+function makePro(pro, rng) {
+  const v = proValues(pro, rng, makeTraits(rng));
+  const aging = makeAging(rng, v.talent);
+  // Das gemessene Niveau ist das heutige: wer es mit über 40 noch hält, baut später und langsamer ab
+  if (v.age > 38) { aging.onset = Math.max(aging.onset, Math.round(Math.min(v.age - 1, 52))); aging.rate = Math.min(aging.rate, 1); }
+  const p = createPlayer({ aging, traits: v.traits, id: `r${pro.rank}`, name: pro.name, age: v.age, talent: v.talent, potential: v.potential, ratings: v.ratings, style: randomStyle(rng), seed: rng.int(2 ** 30), experience: clamp((v.age - 16) * 4, 0, 100) });
+  return { ...p, country: pro.country, pro: { rank: pro.rank, money: pro.money, avg: pro.avg, n: pro.n, born: pro.born, card: pro.card } };
+}
+
+/**
+ * Tauscht in einer laufenden Welt alle erfundenen Spieler gegen die echten Profis (plus neue Auffüller). Woche, eigener Spieler,
+ * eigenes Preisgeld, eigene Tourkarte, Anmeldungen und eigene Siege bleiben; Siege und Jahreswertungen der alten Spieler entfallen.
+ */
+export function withRealPros(world) {
+  if (world.session) throw new Error('Erst das laufende Turnier zu Ende spielen');
+  const me = humanOf(world);
+  const mine = (o) => (o?.[HUMAN_ID] !== undefined ? { [HUMAN_ID]: o[HUMAN_ID] } : {});
+  const next = createWorld({ seed: world.seed, size: world.size, week: world.week, firstId: world.nextId });
+  const own = new Map(world.ledger.map((e) => [e.week, e.prizes[HUMAN_ID]]));
+  return {
+    ...next,
+    players: me ? [...next.players, me] : next.players,
+    ledger: next.ledger.map((e) => (own.get(e.week) ? { ...e, prizes: { ...e.prizes, [HUMAN_ID]: own.get(e.week) } } : e)),
+    cards: { ...next.cards, ...mine(world.cards) },
+    qualified: [...next.qualified, ...world.qualified.filter((id) => id === HUMAN_ID)],
+    entries: world.entries,
+    winners: (world.winners ?? []).filter((x) => x.id === HUMAN_ID),
+    earn: mine(world.earn),
+    results: world.results.filter((r) => r.human),
+    history: world.history.filter((h) => h.number1.id === HUMAN_ID),
+    news: [{ week: world.week, text: 'Die echten Profis sind auf der Tour.' }],
+  };
 }
 
 /** Fügt den Menschen als Weltspieler hinzu (ohne Preisgeld, ohne Tourkarte). country: Ländercode. */
@@ -192,16 +240,17 @@ function rollOver(world, week, rng) {
     const rank = rankOf.get(p.id);
     if (rng.next() < retireChance(age, rank)) {
       retired.push({ id: p.id, name: p.name, country: p.country, age, bestRank: rank });
-      if (rank <= 50) news.push({ week, text: `${p.name} (${age}, ${COUNTRIES.find((c) => c.code === p.country)?.name ?? p.country}) beendet die Karriere, Weltranglistenplatz ${rank}.` });
+      if (rank <= 50) news.push({ week, text: `${p.name} (${age}, ${countryName(p.country)}) beendet die Karriere, Weltranglistenplatz ${rank}.` });
     } else stay.push(p);
   }
   const next = { ...world, players: stay };
   const names = new Set([...stay.map((p) => p.name), ...world.retired.map((r) => r.name)]);
-  const mean = 52;
+  // Neben echten Profis muss der Nachwuchs stärker sein, sonst verflacht die Spitze mit den Karriereenden
+  const { mean, lift } = world.real ? REAL_YOUTH : { mean: 52, lift: 0 };
   while (next.players.filter((p) => !p.human).length < world.size) {
     const kind = rng.next() < WORLD_PRODIGY_CHANCE ? 'prodigy' : 'normal';
     const age = kind === 'prodigy' ? 16 + rng.int(2) : 16 + rng.int(3);
-    const p = makeWorldPlayer(next, rng, names, { age, kind, mean });
+    const p = makeWorldPlayer(next, rng, names, { age, kind, mean, lift });
     next.players.push(p);
     if (kind === 'prodigy') news.push({ week, text: `Wunderkind ${p.name} (${age}) betritt die Tour: ein Jahrhundertalent.` });
   }

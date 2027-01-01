@@ -5,13 +5,13 @@ import { humanCalendar, isEntered, pendingOf, HUMAN_ID } from '../core/world.js'
 import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable, slotOf, weekEvents, eventInfo, weekShows } from '../core/calendar.js';
 import { monthOfWeek, monthRows, monthLabel, weekRange, dayRange, weekNo, weekTag, DOW } from '../core/gamecal.js';
 import { finOf, canAfford, canAffordExhibition, eventCost, weeklyCost, acceptOffer, declineOffer, setJob, MAX_SPONSORS, LIVING, JOB_PAY } from '../core/economy.js';
-import { COUNTRIES } from '../core/names.js';
+import { countryName } from '../core/names.js';
 import { CATALOG, measureOf } from '../core/drills.js';
 import { estimate, practiceSession, recordSession, advanceRealWeek, needsTest, TEST_LEGS } from '../core/reallife.js';
 import { recordsOf, headToHead, recent, titlesOf, trendOf } from '../core/history.js';
 import { PERIODS, KINDS, select, aggregate, bySeason, delta, seasonOf } from '../core/mystats.js';
 import { winnerEvents, winnersOf, titleTable, earnTable, seasonRace, profile, fieldStats, yearOf } from '../core/worldstats.js';
-import { SCALES, makeScale, scaleSummary, scaleRating, avgFromRating } from '../core/scale.js';
+import { SCALES, makeScale, withCurve, scaleSummary, scaleRating, avgFromRating } from '../core/scale.js';
 import { lineChart } from './chart.js';
 import { progress, METRICS, METRIC_ORDER, RANGES, rangeName, formatMetric } from '../core/progress.js';
 import { spark, trend } from './spark.js';
@@ -49,12 +49,15 @@ const ICONS = {
 const TEST_INFO = 'Bevor es losgeht, ermittelt die App deinen Average und deine Doppelquote. Du wirfst allein am Board und tippst jede Aufnahme ein; ohne Gegner kommt jedes Leg bis zum Finish. Das Spiel läuft erst danach weiter.';
 const svgIcon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 
+export const REAL_TEXT = 'Rund 260 echte Profis mit Land, Alter, Preisgeld und Average (Stand Januar 2027) ersetzen die erfundenen Spieler. Deine Karriere, Kasse, Statistiken, dein Preisgeld und deine Tourkarte bleiben. Siegerlisten und Jahreswertungen der erfundenen Spieler und offene Exhibition-Einladungen entfallen.';
+
 export class TrainingView {
-  constructor(root, career, { onTest, onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onPlayLiga, onLigaSkip, onExhibition, onDrill, openMatch = null, openDrill = null, onResume, onResumeDrill }) {
+  constructor(root, career, { onTest, onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onPlayLiga, onLigaSkip, onRealPros, onExhibition, onDrill, openMatch = null, openDrill = null, onResume, onResumeDrill }) {
     this.root = root;
     this.c = career;
     this.world = world;     // Welt (Phase 3) oder null
     this.onStep = onStep;   // (Karriere) → { world, pending }: eine Weltwoche; hält an, wenn ein Spiel des Menschen ansteht
+    this.onRealPros = onRealPros; // erfundene Spieler gegen echte Profis tauschen
     this.onEnter = onEnter; // (Woche, Turnier-ID | null) → neue Welt: Anmeldung
     this.onExhibition = onExhibition; // (Einladungs-ID, Karriere) → startet die Exhibition
     this.onDrill = onDrill;           // ('scoring' | 'bobs27', Karriere) → startet ein Trainingsspiel
@@ -300,6 +303,7 @@ export class TrainingView {
       const sc = this.c.scale ?? (this.world ? makeScale(this.world, this.c.player.ratings) : null);
       if (sc) { this.c = { ...this.c, scale: { ...sc, id: act.slice(6) } }; this.persist(); this.render(); }
     }
+    else if (act === 'real-pros') this.onRealPros();
     else if (act === 'world-play') this.onPlayWorld(this.c);
     else if (act.startsWith('rows-')) { this.rows = Number(act.slice(5)); this.render(); }
     else if (act === 'drill') this.onDrill(e.target.closest('[data-act]').dataset.key, this.c);
@@ -377,7 +381,7 @@ export class TrainingView {
 
   /** Average, mit dem ein Weltspieler in deinen Matches wirft (Weltstärke eingerechnet). */
   oppAvg(player) {
-    const scale = this.c.scale ?? makeScale(this.world, this.c.player.ratings);
+    const scale = withCurve(this.c.scale ?? makeScale(this.world, this.c.player.ratings), this.world);
     return avgFromRating(scaleRating(scale, 'scoring', player.ratings.scoring));
   }
 
@@ -454,7 +458,8 @@ export class TrainingView {
     const resume = [
       this.openMatch && !this.openMatch.world && !(this.openMatch.liga && this.ligaDue()) && !test ? ['resume', this.openMatch] : null,
       this.openDrill ? ['resume-drill', this.openDrill] : null,
-    ].filter(Boolean).map(([act, o]) => `<button class="resume" data-act="${act}"><i class="play" aria-hidden="true"></i><span class="rl"><b>${esc(o.title)}</b><small>${esc(o.sub)}</small></span><span class="go">Weiter</span></button>`).join('');
+      w && !w.real && !w.session && !test ? ['real-pros', { title: 'Echte Profis sind da', sub: 'Littler, Humphries, van Gerwen … statt erfundener Gegner' }] : null,
+    ].filter(Boolean).map(([act, o]) => `<button class="resume" data-act="${act}"><i class="play" aria-hidden="true"></i><span class="rl"><b>${esc(o.title)}</b><small>${esc(o.sub)}</small></span><span class="go">${act === 'real-pros' ? 'Ansehen' : 'Weiter'}</span></button>`).join('');
     const tile = (tab, title, body, { cls = '', badge = '' } = {}) => `<button class="dtile k-${tab} ${cls}" data-act="tab-${tab}"><span class="dt"><span class="ico">${svgIcon(tab)}</span>${title}${badge ? ` <span class="count">${badge}</span>` : ''}</span>${body}<i class="chev" aria-hidden="true"></i></button>`;
     // Kalender-Kachel: nächster Termin plus die kommenden Wochen
     const strip = w ? humanCalendar(w, 4).map((c) => {
@@ -568,7 +573,7 @@ export class TrainingView {
     const p = this.p;
     const table = rankTable(w.players, w.ledger, w.week, w.cards);
     const byId = new Map(w.players.map((x) => [x.id, x]));
-    const country = (c) => COUNTRIES.find((k) => k.code === c)?.name ?? c;
+    const country = countryName;
     const subs = [['oom', 'Order of Merit'], ['winner', 'Turniersieger'], ['players', 'Spieler'], ['records', 'Rekorde und Jahre']];
     const nav = subs.map(([id, l]) => `<button class="${this.wtab === id ? 'primary' : ''}" data-act="wtab-${id}">${l}</button>`).join('');
     const nameLink = (id, name) => (byId.has(id) ? `<button class="link" data-act="player" data-id="${id}">${esc(name)}</button>` : esc(name));
@@ -612,24 +617,25 @@ export class TrainingView {
           ${most.length ? `<p class="small"><b>Meiste Siege:</b> ${most.map(([id, v]) => `${nameLink(id, v.name)} (${v.n})`).join(', ')}</p>` : ''}
           </section>`;
     } else if (this.wtab === 'players') {
-      const sorts = { rank: 'Rang', ovr: 'Stärke', age: 'Alter', titles: 'Titel' };
-      const key = { rank: (r) => r.rank, ovr: (r) => -overall(byId.get(r.id).ratings), age: (r) => byId.get(r.id).age, titles: (r) => -(titlesOf.get(r.id)?.titles ?? 0) }[this.wsort];
+      const sorts = { rank: 'Rang', ovr: 'Stärke', age: 'Alter', titles: 'Titel', ...(w.real ? { avg: 'Average' } : {}) };
+      const key = { rank: (r) => r.rank, ovr: (r) => -overall(byId.get(r.id).ratings), age: (r) => byId.get(r.id).age, titles: (r) => -(titlesOf.get(r.id)?.titles ?? 0), avg: (r) => -(byId.get(r.id).pro?.n >= 5 ? byId.get(r.id).pro.avg : 0) }[this.wsort];
       const sorted = [...table].sort((a, b) => key(a) - key(b) || a.rank - b.rank).slice(0, 50);
       const rows = sorted.map((r) => {
         const x = byId.get(r.id);
-        return `<tr class="${x.human ? 'me' : ''}"><td>${r.rank}</td><td>${nameLink(x.id, x.name)}</td><td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td>${titlesOf.get(x.id)?.titles ?? 0}</td><td class="num">${eur(r.money)}</td></tr>`;
+        return `<tr class="${x.human ? 'me' : ''}"><td>${r.rank}</td><td>${nameLink(x.id, x.name)}</td>${w.real ? `<td>${x.pro?.avg ? fmt1(x.pro.avg) : '–'}</td>` : ''}<td>${esc(country(x.country))}</td><td>${Math.floor(x.age)}</td><td>${Math.round(overall(x.ratings))}</td><td>${titlesOf.get(x.id)?.titles ?? 0}</td><td class="num">${eur(r.money)}</td></tr>`;
       }).join('');
       const pr = this.profileId ? profile(w, this.profileId) : null;
       const hh = pr ? headToHead(this.c.matches ?? []).find((e) => e.id === pr.player.id) : null;
       const prof = pr ? `<section class="panel wide"><h3>${esc(pr.player.name)}</h3>
         <p>${esc(country(pr.player.country))} · ${Math.floor(pr.player.age)} Jahre · Weltrang <b>${pr.rank}</b>${pr.tourCard ? ' · Tourkarte' : ''} · Stärke ${fmt1(pr.ovr)}</p>
+        ${this.realFacts(pr.player)}
         <p class="small">Preisgeld 24 Monate ${eur(pr.money)} · Karrieregewinn seit Aufzeichnung ${eur(pr.earn)} · Titel ${pr.titles} (davon Majors ${pr.majors})</p>
         <p class="small muted">${Object.entries(pr.byEvent).map(([e, n]) => `${esc(EVENTS[e]?.name ?? e)} ${n}×`).join(' · ') || 'noch keine Titel'}</p>
         ${hh ? `<p class="small"><b>Du gegen ${esc(pr.player.name)}:</b> ${hh.won}–${hh.lost}, Legs ${hh.legsFor}:${hh.legsAgainst}</p>` : pr.player.human ? '' : '<p class="muted small">Noch nicht gegeneinander gespielt.</p>'}</section>` : '';
-      body = `${prof}
-        <section class="panel wide"><h3>Spieler ${info(`Die ersten 50 nach der gewählten Sortierung. Namen anklicken für das Profil. Stärke = Gesamtwert (0–100) aus Scoring, Doppel, Konstanz, Mental. Von den KI-Spielern gibt es keine gespielten Averages, weil ihre Spiele ergebnisbasiert gerechnet werden.`, 'Spieler')}</h3>
+      body = `${prof}${w.real ? '' : `<section class="panel wide"><h3>Echte Profis ${info(REAL_TEXT, 'Echte Profis')}</h3><p class="small">In dieser Welt spielen noch erfundene Spieler.</p><div class="actions"><button class="primary" data-act="real-pros">Echte Profis einsetzen</button></div></section>`}
+        <section class="panel wide"><h3>Spieler ${info(`Die ersten 50 nach der gewählten Sortierung. Namen anklicken für das Profil. Stärke = Gesamtwert (0–100) aus Scoring, Doppel, Konstanz, Mental. Von den KI-Spielern gibt es keine gespielten Averages, weil ihre Spiele ergebnisbasiert gerechnet werden.${w.real ? ' Ø 2026 ist der echte Average der Saison 2026: das Mittel der Match-Averages aus den Turniertabellen (Quelle Wikipedia), nicht der offizielle Saisonwert. Die Sortierung nach Average zählt ab 5 Matches.' : ''}`, 'Spieler')}</h3>
           <div class="chips">${Object.entries(sorts).map(([id, l]) => `<button class="${this.wsort === id ? 'primary' : ''}" data-act="wsort-${id}">Nach ${l}</button>`).join('')}</div>
-          <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Land</th><th>Alter</th><th>Stärke</th><th>Titel</th><th>Preisgeld 24 M.</th></tr></thead><tbody>${rows}</tbody></table></div>
+          <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th>${w.real ? '<th>Ø 2026</th>' : ''}<th>Land</th><th>Alter</th><th>Stärke</th><th>Titel</th><th>Preisgeld 24 M.</th></tr></thead><tbody>${rows}</tbody></table></div>
           </section>`;
     } else {
       const fs = fieldStats(w);
@@ -659,6 +665,15 @@ export class TrainingView {
         <div class="chips wnav">${nav}</div>
         <div class="cgrid">${body}</div>
       </main>`;
+  }
+
+  /** Echte Daten eines Profis (Stand Januar 2027). */
+  realFacts(p) {
+    if (p.human || !this.world.real) return '';
+    if (!p.pro) return '<p class="muted small">Erfundener Spieler.</p>';
+    const { avg, n, rank, money, born } = p.pro;
+    const est = [!avg && 'Average', !born && 'Alter'].filter(Boolean);
+    return `<p class="small"><b>Echt, Januar 2027:</b> Platz ${rank} mit ${eur(money)}${avg ? ` · Ø ${fmt1(avg)} in der Saison 2026 (${n} ${n === 1 ? 'Match' : 'Matches'})` : ''}${est.length ? ` · geschätzt: ${est.join(' und ')}` : ''}</p>`;
   }
 
   finAct(fn) {

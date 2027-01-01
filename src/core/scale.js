@@ -6,6 +6,9 @@
 //   lo   = schwächster Bereich der Welt (5. Perzentil), der Gegner auf deinem Startniveau (base) entspricht
 //   base = dein Wert nach der Testphase (bleibt fest, sonst würde sich dein Fortschritt aufheben)
 //   k    = Stauchung: 1 = reale Welt, kleiner = Weltspitze liegt näher an dir
+// Welt mit echten Profis (realworld.js): dort liegen Platz 1 und Platz 250 nur rund 15 Average-Punkte auseinander. Linear gestaucht
+// wäre schon der Weg zur Tourkarte fast so schwer wie der WM-Titel. Deshalb wird jede Stärke zuerst nach ihrem Platz im Feld auf die
+// Verteilung REF gelegt (Mittel aus 40 erfundenen Welten): Reihenfolge bleibt, die Stufen von der Dorfbühne bis zur Spitze sind gleichmäßig.
 import { interp, AVG_TABLE } from './reallife.js';
 
 export const SCALES = {
@@ -26,13 +29,39 @@ function percentile(values, f) {
   return s[Math.min(s.length - 1, Math.max(0, Math.floor(f * (s.length - 1))))];
 }
 
+const REF = [[1, 95], [4, 90.8], [16, 85.7], [32, 82.4], [64, 78.1], [128, 72.4], [256, 63.4], [384, 51.7], [480, 24.7]];
+const curves = new WeakMap();
+/** Stützpunkte je Attribut: [Wert in der Welt, Bezugswert]; null in Welten ohne echte Profis. */
+export function worldCurve(world) {
+  if (!world?.real) return null;
+  let c = curves.get(world.players);
+  if (!c) {
+    c = {};
+    const others = world.players.filter((p) => !p.human);
+    for (const a of ATTRS) {
+      const v = others.map((p) => p.ratings[a]).sort((x, y) => y - x);
+      const pts = [];
+      for (const [rank, ref] of [...REF].reverse()) {
+        const r = v[Math.min(v.length, Math.round((rank * v.length) / 480) || 1) - 1];
+        if (!pts.length || r > pts.at(-1)[0] + 0.01) pts.push([r, ref]); else pts.at(-1)[1] = ref;
+      }
+      c[a] = pts;
+    }
+    curves.set(world.players, c);
+  }
+  return c;
+}
+/** Skalierung samt Bezugskurve der aktuellen Welt (nur zum Rechnen, nicht zum Speichern). */
+export const withCurve = (scale, world) => { const curve = scale && worldCurve(world); return curve ? { ...scale, curve } : scale; };
+const refOf = (curve, attr, r) => (curve?.[attr]?.length > 1 ? interp(curve[attr], r) : r);
+
 /** Legt die Skalierung fest (einmalig nach der Testphase): Ankerwerte aus Welt und eigenen Werten. */
 export function makeScale(world, ratings, id = DEFAULT_SCALE) {
   const others = world.players.filter((p) => !p.human);
   const lo = {};
   const base = {};
   for (const a of ATTRS) {
-    lo[a] = percentile(others.map((p) => p.ratings[a]), 0.05);
+    lo[a] = refOf(worldCurve(world), a, percentile(others.map((p) => p.ratings[a]), 0.05));
     base[a] = ratings[a];
   }
   return { id, lo, base };
@@ -44,7 +73,7 @@ export const scaleK = (scale) => SCALES[scale?.id]?.k ?? 1;
 export function scaleRating(scale, attr, r) {
   const k = scaleK(scale);
   if (!scale || k >= 1 || scale.lo?.[attr] == null) return r;
-  const v = scale.base[attr] + k * (r - scale.lo[attr]);
+  const v = scale.base[attr] + k * (refOf(scale.curve, attr, r) - scale.lo[attr]);
   return Math.max(5, Math.min(r, v));
 }
 
@@ -57,7 +86,8 @@ export function scaleOpponent(mp, scale) {
 }
 
 /** Wie stark wirkt die Welt für dich? Match-Average der Weltspitze (Scoring-Maximum) und des Feldrands. */
-export function scaleSummary(world, scale) {
+export function scaleSummary(world, plain) {
+  const scale = withCurve(plain, world);
   const others = world.players.filter((p) => !p.human);
   const sc = others.map((p) => p.ratings.scoring);
   const top = Math.max(...sc);

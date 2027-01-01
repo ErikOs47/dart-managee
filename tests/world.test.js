@@ -21,7 +21,7 @@ describe('Namen', () => {
 describe('Generierung', () => {
   it('ist aus dem Seed reproduzierbar und besteht aus 480 Spielern mit eindeutigen IDs und Namen', () => {
     expect(createWorld({ seed: 4 })).toEqual(W);
-    expect(createWorld({ seed: 5 }).players[0].name).not.toBe(W.players[0].name);
+    expect(createWorld({ seed: 5, real: false }).players[0].name).not.toBe(createWorld({ seed: 4, real: false }).players[0].name);
     expect(W.players).toHaveLength(480);
     expect(new Set(W.players.map((p) => p.id)).size).toBe(480);
     expect(new Set(W.players.map((p) => p.name)).size).toBe(480);
@@ -35,8 +35,8 @@ describe('Generierung', () => {
     }
     expect(new Set(W.players.map((p) => p.country)).size).toBeGreaterThanOrEqual(10);
   });
-  it('Leistungsverteilung: Spitze ≥ 88, Tourkarten-Grenze (128.) 65–80, Median unter der Grenze', () => {
-    const ov = W.players.map((p) => overall(p.ratings)).sort((a, b) => b - a);
+  it('Leistungsverteilung erfundener Spieler: Spitze ≥ 88, Tourkarten-Grenze (128.) 65–80, Median unter der Grenze', () => {
+    const ov = createWorld({ seed: 4, real: false }).players.map((p) => overall(p.ratings)).sort((a, b) => b - a);
     expect(ov[0]).toBeGreaterThan(88);
     expect(ov[127]).toBeGreaterThan(65);
     expect(ov[127]).toBeLessThan(80);
