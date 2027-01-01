@@ -107,7 +107,7 @@ input[type=file]::file-selector-button { border: 0; background: linear-gradient(
   --face: radial-gradient(130% 90% at 0% 0%, color-mix(in oklab, var(--k) 30%, transparent), transparent 66%), var(--slab);
   --side: color-mix(in oklab, var(--k) 42%, #07080a); --rim: inset 0 1px 0 color-mix(in oklab, var(--k) 45%, rgba(255, 255, 255, .5)), inset 0 0 0 1px color-mix(in oklab, var(--k) 18%, transparent);
   --drop: 0 18px 30px -12px color-mix(in oklab, var(--k) 34%, #000); }
-.k-kalender { --k: #FF3D77 !important; } .k-inbox { --k: #38D9FF !important; } .k-historie { --k: #FF9A3D !important; } .k-training { --k: #2DFF8A !important; } .k-finanzen { --k: #FFC53D !important; } .k-welt { --k: #4F8DFF !important; }
+.k-kalender { --k: #FF3D77 !important; } .k-inbox { --k: #38D9FF !important; } .k-historie { --k: #FF9A3D !important; } .k-training { --k: #2DFF8A !important; } .k-finanzen { --k: #FFC53D !important; } .k-liga { --k: #C9F24B !important; } .k-welt { --k: #4F8DFF !important; }
 .dash .dtile .dt { gap: 9px; min-height: 34px; color: #d3dae2; letter-spacing: .04em; white-space: nowrap; margin-bottom: 4px; padding-right: 10px; }
 .dash .dtile .chev { top: 27px; right: 16px; }
 .ico { display: grid; place-items: center; width: 34px; height: 34px; flex: none; border-radius: 11px; color: #0b0d10; background: linear-gradient(180deg, color-mix(in oklab, var(--k) 55%, #fff), var(--k) 48%, color-mix(in oklab, var(--k) 72%, #000)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .65), 0 2.5px 0 color-mix(in oklab, var(--k) 38%, #000), 0 6px 14px -2px color-mix(in oklab, var(--k) 55%, transparent); }
@@ -302,3 +302,12 @@ ul.log { font-size: 14px; } ul.log > li > b:first-child { font-size: 16px; color
   .wayfield, .dslot.way.fresh b, .thrown span.way.fresh { animation: none; }
   @keyframes calm { 0%, 92% { opacity: 1; } 100% { opacity: 0; } }
 }
+
+.stats td:first-child, .stats th:first-child { padding-left: 9px; }
+/* Pub-Liga */
+.hero.liga + .cgrid, .ligan + .cgrid { margin-top: 16px; }
+.hero.liga { margin-top: 14px; } .dashctas.one { grid-template-columns: 1fr; margin-top: 12px; }
+.ligan { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; font-weight: 600; background: var(--well); box-shadow: var(--sunk); }
+.ltab td, .ltab th { white-space: nowrap; } .ltab td:nth-child(2) { width: 100%; white-space: normal; } .ltab td { font-variant-numeric: tabular-nums; } .ltab .num { text-align: right; } .panel > .seg + .tablewrap { margin-top: 12px; }
+.ltab .z { font-weight: 800; } .ltab .z.up { color: var(--act); box-shadow: inset 3px 0 0 var(--act); } .ltab tr .z.down { color: var(--red); box-shadow: inset 3px 0 0 var(--red) !important; }
+.wk .kw em { display: block; margin-top: 5px; font-style: normal; font-size: 10px; font-weight: 750; color: #C9F24B; } .wk .kw em.done { opacity: .5; }

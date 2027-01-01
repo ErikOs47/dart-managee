@@ -237,6 +237,18 @@ Echte Würfe erreichen selten Profi-Niveau. Damit der Weg vom Dorfklub zur WM tr
 - Stufe wählbar im Dashboard („Weltstärke“); ältere Karrieren bekommen die Ankerwerte beim ersten Welt-Match aus den aktuellen Werten.
 - Nicht gemessen: wie schnell sich echtes Training in Rang übersetzt. Die Stufen sind Modellwerte.
 
+## 7f. Pub-Liga (`liga.js`)
+
+Ligabetrieb neben den Turnieren, freiwillig. Zustand in `career.liga`, unabhängig von Welt und Weltrangliste.
+
+- Fünf Klassen zu acht Spielern: Kneipenliga, Kreisliga, Bezirksliga, Landesliga, Bundesliga (Erster auf 3, 3, 4, 4, 5 Legs).
+- Hin- und Rückrunde: 14 Spieltage in 20 Wochen, neue Saison alle 24 Wochen. Zwei steigen auf, zwei ab, in allen Klassen.
+- Ein Spieltag und ein Turnier passen in dieselbe Woche; das Ligaspiel kommt vor dem Wochenabschluss. Nichtantritt zählt 0:n.
+- Alle anderen Spiele rechnet `quicksim.js`. Gegnerstärke wie in 7e gestaucht, aber um einen eigenen Bezugspunkt (`REF`): Wer auf
+  Startniveau bleibt, steigt aus der Kneipenliga in rund 70 % der Saisons auf, aus der Kreisliga in rund 30 %, aus der Bezirksliga fast nie
+  (Messung über `quickMatch`, Weltstärke Standard).
+- Preisgelder (Platz 1–3) und Ruf für den Titel sind Modellwerte. Spieler und Kneipen sind erfunden.
+
 ## 8. Technische Architektur
 
 Vanilla-JavaScript (ES-Module), Vite, Vitest. Kein UI-Framework (wie im Schwesterprojekt). Zielplattform: Desktop-Browser, später als PWA.

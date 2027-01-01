@@ -15,12 +15,17 @@ import { SCALES, makeScale, scaleSummary, scaleRating, avgFromRating } from '../
 import { lineChart } from './chart.js';
 import { progress, METRICS, METRIC_ORDER, RANGES, rangeName, formatMetric } from '../core/progress.js';
 import { spark, trend } from './spark.js';
-import { esc, fmt1, info, redraw, toast } from './dom.js';
+import { LIGA_NAME, DIVISIONS, OFFSETS, UP, active, joinLiga, leaveLiga, forfeitLiga, nextFixture, dueFixture, fixtures, tableOf, ligaPlayer, nameOf, played } from '../core/liga.js';
+import { ask, esc, fmt1, info, redraw, toast } from './dom.js';
 import { SOUND_OPTIONS, setSoundPref, soundPrefs } from './sound.js';
 
 export const CAREER_KEY = 'darts:career';
 
 const eur = (n) => `${n < 0 ? '−' : ''}${Math.abs(Math.round(n)).toLocaleString('de-DE')} £`;
+
+/** Saisonabschluss der Liga in einer Zeile. */
+export const seasonText = (e) => `${DIVISIONS[e.div].name}: Platz ${e.rank}${e.move > 0 ? `, Aufstieg in die ${DIVISIONS[e.div + 1].name}` : e.move < 0 ? `, Abstieg in die ${DIVISIONS[e.div - 1].name}` : ''}${e.prize ? `, ${eur(e.prize)}` : ''}`;
+const LIGA_INFO = `Fünf Klassen von der Kneipenliga bis zur Bundesliga, je acht Spieler, Hin- und Rückrunde (${OFFSETS.length} Spieltage). Die ersten ${UP} steigen auf, die letzten ${UP} ab. Ligaspiele laufen neben den Turnieren: In einer Woche geht beides. Sie zählen für deine Werte, nicht für die Weltrangliste. Sagst du ab, wird das Spiel als Niederlage gewertet.`;
 
 /** Das Turnier, das für den Menschen zählt: angemeldet, sonst das höchste, bei dem er antreten darf, sonst das höchste. */
 export function mainEvent(events) {
@@ -35,13 +40,14 @@ const ICONS = {
   historie: '<path d="M5 20V11M12 20V4M19 20v-6"/>',
   welt: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>',
   inbox: '<rect x="3.5" y="5.5" width="17" height="13" rx="2"/><path d="m4 7 8 6.5L20 7"/>',
+  liga: '<path d="M5 8.5h10.5V19a1.5 1.5 0 0 1-1.5 1.5H6.5A1.5 1.5 0 0 1 5 19zM15.5 11H18a1.8 1.8 0 0 1 1.8 1.8v2.4A1.8 1.8 0 0 1 18 17h-2.5M8.5 12v5M12 12v5M5 8.5a2.4 2.4 0 0 1 1.6-4 3.4 3.4 0 0 1 6-.4 2.4 2.4 0 0 1 2.9 4.4"/>',
   finanzen: '<path d="M16.5 7.5A4 4 0 0 0 9 9.2V17c0 1.6-.9 2.6-2.5 3h11M6.5 13H14"/>',
 };
 const TEST_INFO = 'Bevor es losgeht, ermittelt die App deinen Average und deine Doppelquote. Du wirfst allein am Board und tippst jede Aufnahme ein; ohne Gegner kommt jedes Leg bis zum Finish. Das Spiel läuft erst danach weiter.';
 const svgIcon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k]}</svg>`;
 
 export class TrainingView {
-  constructor(root, career, { onTest, onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onExhibition, onDrill, openMatch = null, openDrill = null, onResume, onResumeDrill }) {
+  constructor(root, career, { onTest, onSave, onExit, onPlay, opponents, world, onStep, onEnter, onPlayWorld, onPlayLiga, onLigaSkip, onExhibition, onDrill, openMatch = null, openDrill = null, onResume, onResumeDrill }) {
     this.root = root;
     this.c = career;
     this.world = world;     // Welt (Phase 3) oder null
@@ -50,6 +56,9 @@ export class TrainingView {
     this.onExhibition = onExhibition; // (Einladungs-ID, Karriere) → startet die Exhibition
     this.onDrill = onDrill;           // ('scoring' | 'bobs27', Karriere) → startet ein Trainingsspiel
     this.onPlayWorld = onPlayWorld; // (Karriere) → startet das offene Turnierspiel im Matchbildschirm
+    this.onPlayLiga = onPlayLiga;     // (Karriere) → startet das Ligaspiel dieser Woche
+    this.onLigaSkip = onLigaSkip;     // Ligaspiel abgesagt: angefangenes Match verwerfen
+    this.ldiv = null;                 // Liga: angezeigte Klasse (null = deine)
     this.openMatch = openMatch;       // { title, sub, world }: angefangenes Match oder null
     this.openDrill = openDrill;       // { title, sub }: angefangene Übung oder null
     this.onResume = onResume;
@@ -96,6 +105,7 @@ export class TrainingView {
   go(tab) {
     this.tab = tab;
     this.metric = null;
+    this.ldiv = null;
     this.notice = null;
     this.render();
     window.scrollTo(0, 0);
@@ -104,7 +114,7 @@ export class TrainingView {
   /** Untere Navigation: fünf Hauptbereiche; Posteingang und Finanzen gehören zu „Heute“. */
   navbar() {
     const items = [['heute', 'Heute', 'dashboard'], ['training', 'Training', 'training'], ['kalender', 'Kalender', 'kalender'], ['historie', 'Karriere', 'historie'], ['welt', 'Welt', 'welt']];
-    const cur = ['inbox', 'finanzen'].includes(this.tab) ? 'dashboard' : this.tab;
+    const cur = ['inbox', 'finanzen', 'liga'].includes(this.tab) ? 'dashboard' : this.tab;
     return `<nav class="tabbar" aria-label="Hauptnavigation">${items.map(([k, l, t]) => `<button data-act="tab-${t}" class="${cur === t ? 'on' : ''}" ${cur === t ? 'aria-current="page"' : ''}>${svgIcon(k)}<span>${l}</span></button>`).join('')}</nav>`;
   }
 
@@ -113,6 +123,7 @@ export class TrainingView {
     if (this.tab === 'inbox') return this.renderInbox();
     if (this.tab === 'welt' && this.world) return this.renderWorld();
     if (this.tab === 'kalender' && this.world) return this.renderCalendar();
+    if (this.tab === 'liga') return this.renderLiga();
     if (this.tab === 'finanzen') return this.renderFinance();
     if (this.tab === 'historie') return this.renderHistory();
     return this.renderDashboard();
@@ -136,7 +147,7 @@ export class TrainingView {
     const real = this.c.real;
     const tested = estimate(real, this.c.week).known;
     const test = needsTest(real);
-    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">${weekTag(s.week)}</span> ${s.kind === 'match' ? (s.friendly ? 'Trainingsmatch' : 'Match') : s.kind === 'test' ? 'Testphase' : s.kind === 'drill' ? s.name : 'Training'}: ${s.darts} Darts${s.dblOnly || s.info ? '' : `, Ø ${fmt1((s.points / s.darts) * 3)}`}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
+    const hist = [...real.sessions].reverse().slice(0, 8).map((s) => `<li><span class="muted">${weekTag(s.week)}</span> ${s.kind === 'match' ? (s.liga ? 'Ligaspiel' : s.friendly ? 'Trainingsmatch' : 'Match') : s.kind === 'test' ? 'Testphase' : s.kind === 'drill' ? s.name : 'Training'}: ${s.darts} Darts${s.dblOnly || s.info ? '' : `, Ø ${fmt1((s.points / s.darts) * 3)}`}${s.tries ? `, Doppel ${s.hits}/${s.tries}` : ''}${s.c180 ? `, ${s.c180}× 180` : ''}</li>`).join('');
     this.root.innerHTML = `
       <main class="career">
         <header class="chead">
@@ -253,8 +264,12 @@ export class TrainingView {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (!act || this._swiped) return; // der Klick nach einem Wischen zählt nicht
     if (act === 'menu') this.onExit();
-    else if (act === 'week') this.advance(1);
-    else if (act === 'weeks4') this.advance(4);
+    else if (act === 'week') this.closeWeek(1);
+    else if (act === 'weeks4') this.closeWeek(4);
+    else if (act === 'liga-play') this.onPlayLiga(this.c);
+    else if (act === 'liga-join') this.ligaJoin();
+    else if (act === 'liga-leave') this.ligaLeave();
+    else if (act.startsWith('ldiv-')) { this.ldiv = Number(act.slice(5)); this.render(); }
     else if (act.startsWith('period-')) { this.period = act.slice(7); this.render(); }
     else if (act.startsWith('kind-')) { this.kind = act.slice(5); this.render(); }
     else if (act.startsWith('wtab-')) { this.wtab = act.slice(5); this.render(); }
@@ -289,7 +304,49 @@ export class TrainingView {
     else if (act === 'play') this.onPlay(this.root.querySelector('#opp').value, this.root.querySelector('#fmt').value, this.c);
   }
 
-  // Eine oder mehrere Wochen weiter; hält an, sobald ein Turnierspiel des Menschen ansteht.
+  /** Ligaspiel, das diese Woche ansteht, oder null. */
+  ligaDue() { return this.pending() ? null : dueFixture(this.c.liga, this.week); }
+
+  ligaOpp(f) { return ligaPlayer(this.c.liga.players[f.oppId], this.c); }
+
+  /** Woche abschließen; steht noch ein Ligaspiel an, fragt die App nach: spielen oder absagen. */
+  async closeWeek(n) {
+    const f = this.ligaDue();
+    if (f) {
+      const need = DIVISIONS[this.c.liga.mine].legs;
+      const a = await ask('Ligaspiel offen', `Spieltag ${f.md + 1} gegen ${this.ligaOpp(f).name} ist noch nicht gespielt.`, { ok: 'Spielen', alt: `Absagen (zählt 0:${need})` });
+      if (a === 'ok') { this.onPlayLiga(this.c); return; }
+      if (a !== 'alt') return;
+      const r = forfeitLiga(this.c);
+      this.c = r.career;
+      this.onLigaSkip();
+      if (this.openMatch?.liga) this.openMatch = null;
+      if (r.end) toast(seasonText(r.end), r.end.move < 0 ? 'bad' : 'good');
+    }
+    this.advance(n);
+  }
+
+  ligaJoin() {
+    if (needsTest(this.c.real)) return;
+    this.c = joinLiga(this.c, this.week + (this.pending() ? 1 : 0)); // läuft gerade ein Turnierspiel, geht es nächste Woche los
+    this.ldiv = null;
+    this.persist();
+    this.render();
+    window.scrollTo(0, 0);
+  }
+
+  async ligaLeave() {
+    const a = await ask('Liga verlassen?', 'Die laufende Saison verfällt. Deine Klasse und deine Bilanz bleiben, du kannst jederzeit wieder einsteigen.', { ok: 'Verlassen', danger: true });
+    if (a !== 'ok') return;
+    this.c = leaveLiga(this.c);
+    this.onLigaSkip();
+    if (this.openMatch?.liga) this.openMatch = null;
+    this.persist();
+    this.render();
+    window.scrollTo(0, 0);
+  }
+
+  // Eine oder mehrere Wochen weiter; hält an, sobald ein Turnierspiel des Menschen oder ein Ligaspiel ansteht.
   advance(n) {
     if (this.pending() || needsTest(this.c.real)) return;
     const from = this.world?.week ?? this.c.week;
@@ -304,12 +361,13 @@ export class TrainingView {
         if (s.career) this.c = s.career;
         if (s.pending) break;
       }
+      if (this.ligaDue()) break;
     }
     this.persist();
     const pm = this.pending();
     const net = Math.round(finOf(this.c).cash - cash);
     if (pm) toast(`${pm.tournament}: ${pm.round} gegen ${pm.opponent.name}`);
-    else toast(`${n > 1 ? `Wochen ${weekNo(from)} bis ${weekNo(this.week - 1)}` : `Woche ${weekNo(from)}`} abgeschlossen: ${net >= 0 ? '+' : ''}${eur(net)}`, net >= 0 ? 'good' : 'bad');
+    else toast(`${this.week - from > 1 ? `Wochen ${weekNo(from)} bis ${weekNo(this.week - 1)}` : `Woche ${weekNo(from)}`} abgeschlossen: ${net >= 0 ? '+' : ''}${eur(net)}`, net >= 0 ? 'good' : 'bad');
     this.render();
     window.scrollTo(0, 0);
   }
@@ -325,7 +383,7 @@ export class TrainingView {
 
   tabs() {
     const cash = `<span class="cash ${finOf(this.c).cash < 0 ? 'bad' : ''}" title="Kasse">${eur(finOf(this.c).cash)}</span>`;
-    const back = ['inbox', 'finanzen'].includes(this.tab) ? '<button class="quiet" data-act="tab-dashboard">‹ Heute</button>' : '';
+    const back = ['inbox', 'finanzen', 'liga'].includes(this.tab) ? '<button class="quiet" data-act="tab-dashboard">‹ Heute</button>' : '';
     return `${back}${cash}<button class="quiet" data-act="menu" aria-label="Menü">Menü</button>`;
   }
 
@@ -387,10 +445,11 @@ export class TrainingView {
     let hero;
     if (test) hero = `<section class="hero ink"><span class="eyebrow">Zum Start</span><h2>Testphase</h2><p>${TEST_LEGS} Legs ohne Gegner ${info(TEST_INFO, 'Testphase')}${this.openMatch ? `<br>${esc(this.openMatch.sub)}` : ''}</p><button class="cta" data-act="test">${this.openMatch ? 'Weiterspielen' : 'Testphase starten'}</button></section>`;
     else if (pm) hero = `<section class="hero red"><span class="eyebrow">Spiel offen · ${esc(pm.tournament)}</span><h2>${esc(pm.round)}</h2><p>gegen <b>${esc(pm.opponent.name)}</b>, Ø ${Math.round(this.oppAvg(pm.opponent))}${this.openMatch?.world ? ` · steht ${esc(this.openMatch.sub)}` : ''} ${info('Die Turnierwoche läuft erst weiter, wenn dein Spiel entschieden ist. Wirf es am Board und trage die Darts ein.', 'Turnierspiel')}</p><button class="cta" data-act="world-play">${this.openMatch?.world ? 'Weiterspielen' : 'Spielen'}</button></section>`;
+    else if (this.ligaDue()) hero = `${this.ligaHero(this.ligaDue())}<div class="ctas dashctas one"><button class="cta ghost" data-act="week">Woche abschließen</button></div>`;
     else hero = `<div class="ctas dashctas"><button class="cta" data-act="week">Woche abschließen</button><button class="cta ghost" data-act="weeks4">4 Wochen</button></div>`;
     // Angefangenes Match oder Übung (das Turnierspiel und die Testphase stehen schon oben)
     const resume = [
-      this.openMatch && !this.openMatch.world && !test ? ['resume', this.openMatch] : null,
+      this.openMatch && !this.openMatch.world && !(this.openMatch.liga && this.ligaDue()) && !test ? ['resume', this.openMatch] : null,
       this.openDrill ? ['resume-drill', this.openDrill] : null,
     ].filter(Boolean).map(([act, o]) => `<button class="resume" data-act="${act}"><i class="play" aria-hidden="true"></i><span class="rl"><b>${esc(o.title)}</b><small>${esc(o.sub)}</small></span><span class="go">Weiter</span></button>`).join('');
     const tile = (tab, title, body, { cls = '', badge = '' } = {}) => `<button class="dtile k-${tab} ${cls}" data-act="tab-${tab}"><span class="dt"><span class="ico">${svgIcon(tab)}</span>${title}${badge ? ` <span class="count">${badge}</span>` : ''}</span>${body}<i class="chev" aria-hidden="true"></i></button>`;
@@ -412,6 +471,7 @@ export class TrainingView {
         ${hero}${resume}
         <section class="dgrid">
           ${tile('kalender', 'Kalender', `<b class="dv ${appt.hot ? 'hot' : ''}">${esc(appt.head)}</b>${appt.lines.slice(0, 1).map((l) => `<span class="muted small">${esc(l)}</span>`).join('')}<div class="strip">${strip}</div>`, { cls: `wide ${appt.hot ? 'hot' : ''}` })}
+          ${tile('liga', LIGA_NAME, this.ligaTile(), { cls: 'wide' })}
           ${tile('inbox', 'Posteingang', `<b class="dv">${inbox ? `${inbox} neu` : 'Leer'}</b>${inboxItems.slice(0, 2).map((l) => `<span class="small">${esc(l)}</span>`).join('') || '<span class="muted small">Keine Angebote</span>'}`, { badge: inbox || '' })}
           ${tile('historie', 'Karriere', rec.played ? `<b class="dv">${rec.won}–${rec.lost}</b><span class="small">Ø ${agg.avg ? fmt1(agg.avg) : '–'} · ${agg.c180}× 180</span>${form ? `<span class="form">${form}</span>` : ''}` : '<b class="dv">–</b><span class="muted small">Noch keine Matches</span>')}
           ${tile('training', 'Training', `<b class="dv">${e.known ? `Ø ${fmt1(e.avg)}` : '–'}</b><span class="small">${e.known ? `Doppel ${Math.round(e.dbl * 100)} %` : 'Testphase offen'}</span><span class="muted small">${lastSess ? `zuletzt ${esc(lastSess.name ?? 'Training')}` : `${real.sessions.length} ${real.sessions.length === 1 ? "Sitzung" : "Sitzungen"}`}</span>`)}
@@ -420,6 +480,64 @@ export class TrainingView {
         </section>
         ${this.scalePanel(w, e.known)}
       </main>`;
+  }
+
+  /** Karte für das anstehende Ligaspiel (Heute und Liga-Seite). */
+  ligaHero(f) {
+    const opp = this.ligaOpp(f);
+    const open = this.openMatch?.liga;
+    return `<section class="hero liga"><span class="eyebrow">${DIVISIONS[this.c.liga.mine].name} · Spieltag ${f.md + 1}</span><h2>${f.home ? 'Heimspiel' : 'Auswärts'}</h2><p>${f.home ? '' : `${esc(opp.pub)} · `}gegen <b>${esc(opp.name)}</b>, Ø ${Math.round(avgFromRating(opp.ratings.scoring))}${open ? ` · steht ${esc(this.openMatch.sub)}` : ''}</p><button class="cta" data-act="liga-play">${open ? 'Weiterspielen' : 'Spielen'}</button></section>`;
+  }
+
+  /** Kurzzeile zum nächsten Ligaspiel. */
+  ligaNext() {
+    const f = nextFixture(this.c.liga);
+    if (!f) return '';
+    const when = f.week <= this.week ? 'diese Woche' : `Woche ${weekNo(f.week)}`;
+    return `${f.md === 0 && f.week > this.week + 1 ? 'Neue Saison, ' : ''}${when}: ${f.home ? 'daheim' : 'auswärts'} gegen ${nameOf(this.c.liga, f.oppId)}`;
+  }
+
+  ligaTile() {
+    const l = this.c.liga;
+    if (!active(l)) return `<b class="dv">${l ? 'Pause' : 'Mitspielen'}</b><span class="muted small">${l ? DIVISIONS[l.mine].name : 'Von der Kneipenliga bis zur Bundesliga'}</span>`;
+    const n = played(l);
+    const me = tableOf(l).find((r) => r.id === HUMAN_ID);
+    return `<b class="dv">${n ? `Platz ${me.rank}` : DIVISIONS[l.mine].name}</b><span class="small">${n ? `${DIVISIONS[l.mine].name} · ` : ''}${n} von ${OFFSETS.length} Spieltagen</span><span class="muted small">${esc(this.ligaNext())}</span>`;
+  }
+
+  /** Pub-Liga: nächstes Spiel, Tabelle (alle Klassen), dein Spielplan, Bilanz. */
+  renderLiga() {
+    const l = this.c.liga;
+    const on = active(l);
+    const head = `<header class="chead"><div><h1>${LIGA_NAME} ${info(LIGA_INFO, LIGA_NAME)}</h1><span class="muted">${l ? `${DIVISIONS[l.mine].name} · Saison ${l.season}` : 'Kneipenliga bis Bundesliga'}</span></div><div class="actions">${this.tabs()}</div></header>`;
+    const hist = (l?.history ?? []).slice().reverse().map((h) => `<li><span class="muted">Saison ${h.season}</span> <b class="${h.move > 0 || h.rank === 1 ? 'up' : h.move < 0 ? 'bad' : ''}">${esc(seasonText(h))}</b></li>`).join('');
+    const bilanz = hist ? `<section class="panel wide"><h3>Bilanz</h3><ul class="log">${hist}</ul></section>` : '';
+    if (!on) {
+      const test = needsTest(this.c.real);
+      this.root.innerHTML = `<main class="career">${head}
+        <section class="hero liga"><span class="eyebrow">${l ? 'Pause' : 'Neben den Turnieren'}</span><h2>${DIVISIONS[l?.mine ?? 0].name}</h2><p>${test ? 'Erst nach der Testphase' : '8 Spieler, 14 Spieltage, 2 steigen auf'}</p><button class="cta" data-act="liga-join" ${test ? 'disabled' : ''}>${l ? 'Wieder einsteigen' : 'Mitspielen'}</button></section>
+        <div class="cgrid">${bilanz}</div></main>`;
+      return;
+    }
+    const div = this.ldiv ?? l.mine;
+    const d = DIVISIONS[div];
+    const due = this.ligaDue();
+    const table = (list) => `<div class="tablewrap"><table class="stats ltab"><thead><tr><th>#</th><th>Name</th><th>S–N</th><th>Legs</th><th class="num">Pkt.</th></tr></thead><tbody>${list.map((r) => `<tr class="${r.id === HUMAN_ID ? 'me' : ''}"><td class="z ${r.zone}">${r.rank}</td><td>${esc(r.name ?? nameOf(l, r.id, this.p.name))}</td><td>${r.w}–${r.l}</td><td>${r.lf}:${r.la}</td><td class="num"><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>`;
+    const last = l.last ? `<section class="panel wide"><details ${played(l) ? '' : 'open'}><summary><h3>Abschlusstabelle ${DIVISIONS[l.last.div].name}, Saison ${l.last.season}</h3></summary>${table(l.last.table)}</details></section>` : '';
+    const short = ['Kneipe', 'Kreis', 'Bezirk', 'Land', 'Bund'];
+    const seg = DIVISIONS.map((x, i) => `<button role="tab" aria-selected="${i === div}" class="${i === div ? 'on' : ''}" data-act="ldiv-${i}">${short[i]}</button>`).join('');
+    const plan = fixtures(l).map((f) => `<tr class="${due?.md === f.md ? 'me' : ''}"><td>${weekNo(f.week)}</td><td>${esc(nameOf(l, f.oppId))}</td><td class="muted">${f.home ? 'Heim' : 'Ausw.'}</td><td class="num">${f.res ? `<b class="${f.res[0] > f.res[1] ? 'up' : 'bad'}">${f.res[0]}:${f.res[1]}</b>` : '–'}</td></tr>`).join('');
+    this.root.innerHTML = `<main class="career">${head}
+      ${due ? this.ligaHero(due) : `<p class="ligan">${esc(this.ligaNext())}</p>`}
+      <div class="cgrid">
+        <section class="panel wide"><h3>${d.name} ${info(`Erster auf ${d.legs} Legs. Preisgeld Platz 1 bis 3: ${d.prizes.map(eur).join(', ')} (Modellwerte). Zwei Punkte je Sieg, bei Gleichstand zählt die Legdifferenz.${div < DIVISIONS.length - 1 ? ' Grün steigt auf.' : ''}${div > 0 ? ' Rot steigt ab.' : ''}`, d.name)}</h3>
+          <div class="seg" role="tablist">${seg}</div>
+          ${table(tableOf(l, div))}</section>
+        ${last}
+        <section class="panel wide"><h3>Dein Spielplan</h3><div class="tablewrap"><table class="stats ltab"><thead><tr><th>Wo.</th><th>Gegner</th><th></th><th class="num">Legs</th></tr></thead><tbody>${plan}</tbody></table></div></section>
+        ${bilanz}
+        <div class="actions"><button class="ghost" data-act="liga-leave">Liga verlassen</button></div>
+      </div></main>`;
   }
 
   renderInbox() {
@@ -556,7 +674,7 @@ export class TrainingView {
         <header class="chead"><div><h1>Finanzen</h1><span class="muted">${esc(this.p.name)} · Ruf ${Math.round(fin.reputation)}/100</span></div><div class="actions">${this.tabs()}</div></header>
         <div class="cgrid">
           <section class="panel wide">
-            <h3>Kasse: <span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span> ${info(`Fixkosten pro Woche: ${eur(weeklyCost(fin))} (Lebenshaltung ${eur(LIVING)}). Insgesamt gewonnen: Preisgeld ${eur(fin.totals.prize)}, Sponsoren ${eur(fin.totals.sponsor)}, Exhibitions ${eur(fin.totals.exhib ?? 0)}, Nebenjob ${eur(fin.totals.job)}; ausgegeben ${eur(fin.totals.spent)}.`, 'Finanzen')}</h3>
+            <h3>Kasse: <span class="${fin.cash < 0 ? 'bad' : ''}">${eur(fin.cash)}</span> ${info(`Fixkosten pro Woche: ${eur(weeklyCost(fin))} (Lebenshaltung ${eur(LIVING)}). Insgesamt gewonnen: Preisgeld ${eur(fin.totals.prize)}, Sponsoren ${eur(fin.totals.sponsor)}, Exhibitions ${eur(fin.totals.exhib ?? 0)}, Liga ${eur(fin.totals.liga ?? 0)}, Nebenjob ${eur(fin.totals.job)}; ausgegeben ${eur(fin.totals.spent)}.`, 'Finanzen')}</h3>
             ${fin.cash < 0 ? '<p class="bad">Pleite: kostenpflichtige Turniere sind gesperrt, bis die Kasse wieder im Plus ist. Nebenjob, günstige Turniere und Preisgeld bringen dich zurück.</p>' : ''}
             ${last ? `<p class="small"><b>Letzte Woche:</b> ${last.net >= 0 ? '+' : '−'}${eur(Math.abs(last.net))}</p><ul class="log">${items}</ul>` : '<p class="muted small">Noch keine Abrechnung.</p>'}
             ${last?.forcedJob ? '<p class="bad small">Die Kasse war leer: du arbeitest wieder nebenher.</p>' : ''}
@@ -614,7 +732,7 @@ export class TrainingView {
     const pct = (v) => (v === null ? '–' : `${(v * 100).toFixed(1).replace('.', ',')} %`);
     const arrow = (v, scale = 1, unit = '') => (v === null || d === null ? '' : `<em class="${v >= 0 ? 'up' : 'bad'}">${v >= 0 ? '▲' : '▼'} ${Math.abs(v * scale).toFixed(1).replace('.', ',')}${unit} zum Zeitraum davor</em>`);
     const t = (label, value, sub = '') => `<div class="tile"><span>${label}</span><b>${value}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
-    const short = { '4w': '4 W', '13w': '3 M', season: 'Saison', '52w': 'Jahr', all: 'Alle', tour: 'Turniere', exhib: 'Exhib.', train: 'Training' };
+    const short = { '4w': '4 W', '13w': '3 M', season: 'Saison', '52w': 'Jahr', all: 'Alle', tour: 'Turniere', liga: 'Liga', exhib: 'Exhib.', train: 'Training' };
     const chips = (list, cur, prefix) => list.map((x) => `<button role="tab" aria-selected="${x.id === cur}" class="${x.id === cur ? 'on' : ''}" data-act="${prefix}-${x.id}">${short[x.id] ?? x.label}</button>`).join('');
     const note = a.withThrows < a.matches ? `${a.matches - a.withThrows} Match${a.matches - a.withThrows > 1 ? 'es' : ''} ohne gespeicherte Würfe` : '';
     const f3note = a.known && a.known < a.withThrows ? `aus ${a.known} von ${a.withThrows} Matches` : '';
@@ -690,6 +808,10 @@ export class TrainingView {
     const w = this.world;
     const { lo, hi, cur } = this.calendarState();
     const cal = humanCalendar(w, 110);
+    // Ligawochen: Spielplan der laufenden Saison, dazu gespielte Ligaspiele früherer Saisons
+    const plan = active(this.c.liga) ? fixtures(this.c.liga) : [];
+    const done = new Set([...plan.filter((f) => f.res).map((f) => f.week), ...(this.c.matches ?? []).filter((m) => m.ev === LIGA_NAME).map((m) => m.week)]);
+    const liga = new Set([...plan.map((f) => f.week), ...done]);
     const rows = monthRows(this.calMonth).map((r) => {
       const days = r.days.map((d) => `<i class="${d.inMonth ? '' : 'out'}">${d.d}</i>`).join('');
       if (r.week === null) return `<div class="wk none"><span class="kw"></span><span class="days">${days}</span></div>`;
@@ -702,7 +824,7 @@ export class TrainingView {
       const label = top ? `${played ? '✓ ' : ''}${top.ev.short}${c.events.length > 1 && !entered && !played ? ` +${c.events.length - 1}` : ''}` : '';
       const cls = ['wk', r.week === w.week ? 'now' : '', r.week === this.calSel ? 'sel' : '', past ? 'past' : '', r.belongs ? '' : 'edge'].join(' ');
       const mk = top ? `<span class="mk t${top.ev.tier} ${entered || played ? 'in' : ''}">${esc(label)}</span>` : '';
-      return `<button class="${cls}" data-act="calweek" data-week="${r.week}" aria-label="Woche ${weekNo(r.week)}, ${esc(weekRange(r.week))}${label ? `, ${esc(label)}` : ''}"><span class="kw">${weekNo(r.week)}</span><span class="days">${days}</span>${mk}</button>`;
+      return `<button class="${cls}" data-act="calweek" data-week="${r.week}" aria-label="Woche ${weekNo(r.week)}, ${esc(weekRange(r.week))}${label ? `, ${esc(label)}` : ''}${liga.has(r.week) ? ', Ligaspiel' : ''}"><span class="kw">${weekNo(r.week)}${liga.has(r.week) ? `<em class="${done.has(r.week) ? 'done' : ''}">Liga</em>` : ''}</span><span class="days">${days}</span>${mk}</button>`;
     }).join('');
     const nav = (dir, dis) => `<button class="mnav" data-act="cal-${dir}" ${dis ? 'disabled' : ''} aria-label="${dir === 'prev' ? 'Vorheriger Monat' : 'Nächster Monat'}"><i class="chev ${dir}"></i></button>`;
     const head = `<div class="mhead">${nav('prev', this.calMonth <= lo)}<div class="mtitle"><b>${esc(monthLabel(this.calMonth))}</b>${this.calMonth !== cur ? '<button class="quiet" data-act="cal-today">Heute</button>' : '<span class="muted small">Saison ' + (Math.floor(w.week / 52) + 1) + '</span>'}</div>${nav('next', this.calMonth >= hi)}</div>`;
@@ -723,11 +845,14 @@ export class TrainingView {
         : e.ok && afford ? `<button class="primary" data-act="enter" data-week="${week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${e.ok ? `zu wenig Geld (kostet ${eur(cost)})` : esc(e.reason)}</span>`;
       return `<li class="${e.ok || past ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${TIER_NAMES[e.ev.tier]}${cost ? ` · Kosten ${eur(cost)}` : ''}</span> ${info(`${e.ev.size} Plätze. Zugang: ${e.ev.entry}. Modus: ${describeFormat(e.ev)}.`, e.ev.name)}${btn ? `<span class="acts">${btn}</span>` : ''}</li>`;
     }).join('');
+    const lf = active(this.c.liga) ? fixtures(this.c.liga).find((f) => f.week === week) : null;
+    const due = this.ligaDue();
+    const ligaItem = lf ? `<li><b>${LIGA_NAME}</b> <span class="muted small">${DIVISIONS[this.c.liga.mine].name} · Spieltag ${lf.md + 1}</span><br><span class="small">${lf.home ? 'daheim' : 'auswärts'} gegen ${esc(nameOf(this.c.liga, lf.oppId))}${lf.res ? ` <b class="${lf.res[0] > lf.res[1] ? 'up' : 'bad'}">${lf.res[0]}:${lf.res[1]}</b>` : ''}</span>${due?.md === lf.md ? '<span class="acts"><button class="primary" data-act="liga-play">Spielen</button></span>' : ''}</li>` : '';
     const res = w.results.filter((r) => r.week === week && (r.human || r.tier >= 2)).map((r) => `<li><b>${esc(r.name)}</b>${r.winner ? `: ${esc(r.winner)}${r.finalist ? ` vor ${esc(r.finalist)}` : ''}` : ''}${r.human ? ` · <span class="${r.winnerId === HUMAN_ID ? 'up' : ''}">Du: ${esc(r.human.text)}${r.human.prize ? `, ${eur(r.human.prize)}` : ''}</span>` : ''}</li>`).join('');
     const tag = week === w.week ? 'diese Woche' : week < w.week ? 'vorbei' : `in ${week - w.week} Woche${week - w.week > 1 ? 'n' : ''}`;
     return `<div class="wdetail"><div class="wd-head"><h3>Woche ${weekNo(week)} · ${esc(weekRange(week))}</h3><span class="wtag ${week === w.week ? 'now' : ''}">${tag}</span></div>
       ${res ? `<ul class="log wres">${res}</ul>` : ''}
-      <ul class="log">${items || '<li class="muted">Kein Turnier.</li>'}</ul></div>`;
+      <ul class="log">${ligaItem}${items || '<li class="muted">Kein Turnier.</li>'}</ul></div>`;
   }
 
   renderCalendar() {
