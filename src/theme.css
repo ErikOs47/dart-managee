@@ -387,6 +387,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline-color:
 .wk .mk.in { background: var(--act); color: var(--on-act); box-shadow: var(--glow-act); }
 .wk.past .days i, .wk.past .mk:not(.in) { opacity: .55; }
 .wk.edge .mk { opacity: .55; }
+.wk .mk.lock { opacity: .62; }
 .wk.now { box-shadow: inset 3px 0 0 var(--red); background: rgba(255, 61, 119, .07); }
 .wk.now .kw { color: var(--red); }
 .wk.sel { background: rgba(243, 241, 255, .09); box-shadow: inset 0 0 0 1.5px var(--ink); border-radius: var(--rs); }

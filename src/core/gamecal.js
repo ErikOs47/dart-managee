@@ -2,7 +2,7 @@
 // KW+1 im Jahr START_YEAR + Saison − 1). Rein darstellend; das Spiel rechnet weiter in Wochen (52 je Saison).
 import { YEAR } from './calendar.js';
 
-export const START_YEAR = 2026;
+export const START_YEAR = 2027;
 const DAY = 86400000;
 export const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 export const DOW = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
@@ -59,6 +59,16 @@ export function monthRows(idx) {
     rows.push({ week, days, belongs: week !== null && monthOfWeek(week) === idx });
   }
   return rows;
+}
+
+const SHORT = (d) => { const m = MONTHS[d.getUTCMonth()]; return m.length > 4 ? `${m.slice(0, 3)}.` : m; };
+/** Termin in einer Spielwoche, z. B. „Fr 12.–So 14. Feb.“; day = 0 ist Montag. */
+export function dayRange(week, day, days = 1) {
+  const a = new Date(weekStart(week) + day * DAY);
+  const b = new Date(weekStart(week) + (day + days - 1) * DAY);
+  const dow = (d) => DOW[(d.getUTCDay() + 6) % 7];
+  if (days === 1) return `${dow(a)} ${a.getUTCDate()}. ${SHORT(a)}`;
+  return `${dow(a)} ${a.getUTCDate()}.${a.getUTCMonth() === b.getUTCMonth() ? '' : ` ${SHORT(a)}`}–${dow(b)} ${b.getUTCDate()}. ${SHORT(b)}`;
 }
 
 /** „16.–22. März“ oder „29. Dez.–4. Jan.“ */

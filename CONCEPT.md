@@ -128,6 +128,8 @@ Scheibe als SVG mit den **tatsächlichen Trefferpositionen**, 1σ/2σ-Streuellip
 - **Formate (`tournament.js`):** K.-o. (beliebige Feldgröße, Freilose für die Topgesetzten, Standardbaum), Gruppen + K.-o. (Gruppen à 4, Setztöpfe, die ersten zwei kommen weiter, Kreuzpaarung), Liga (jeder gegen jeden, Tabelle nach Punkten, Legdifferenz). Legs und Sätze je Runde nach Abstand zum Finale (WM: Sätze 3 … 7). Preisgeld nach Ausscheiden bzw. Tabellenplatz; vorzeitiges Ende (`stopAfter`) für Qualifikationen. Der Zustand ist JSON; KI-Spiele laufen über das schnelle Modell (Seed je Turnier und Runde), das Spiel des Menschen bleibt offen (`pending`), bis sein Ergebnis gemeldet oder simuliert wird.
 - **Kalender (`calendar.js`), 52 Wochen, pro Woche tritt jeder höchstens einmal an (Besetzung nach Bedeutung, WM zuerst):**
 
+(Namen, Termine und neue Turniere: Die Tabelle zeigt den Stand vor der Kalenderreform, aktuell gilt Abschnitt 7g. Premier Open → World Grand Prix, Pro Open → Players Championship, Liga der Besten → Premier League, Challenge Cup → Challenge Tour.)
+
 | Turnier | Feld | Teilnahme | Format / Besonderheit |
 |---|---|---|---|
 | Weltmeisterschaft (Woche 52) | 64 | Rang 1–32 + 32 Qualifizierte | K.-o. mit Sätzen: first to 3 (Runde 1–2), 4 (Runde 3–4), 5, 6, im Finale 7; Satz = first to 3 Legs; Siegprämie 1 000 000 £ |
@@ -248,6 +250,26 @@ Ligabetrieb neben den Turnieren, freiwillig. Zustand in `career.liga`, unabhäng
   Startniveau bleibt, steigt aus der Kneipenliga in rund 70 % der Saisons auf, aus der Kreisliga in rund 30 %, aus der Bezirksliga fast nie
   (Messung über `quickMatch`, Weltstärke Standard).
 - Preisgelder (Platz 1–3) und Ruf für den Titel sind Modellwerte. Spieler und Kneipen sind erfunden.
+
+## 7g. Saisonkalender nach PDC 2027 (`season.js`, `calendar.js`)
+
+Termine und Orte folgen dem PDC-Kalender 2027; Spielwoche 1 ist der 4. bis 10. Januar 2027. Spätere Saisons wiederholen dieselben Wochen.
+
+- Quellen (über die Websuche gelesen, die Seiten selbst waren aus der Umgebung nicht abrufbar): pdc.tv „European Open & historic French event
+  headline 2027 PDC calendar“ (25.09.2026), pdpa.co.uk „2027 PDC Calendar“ samt Kalenderseiten für Players Championship und Challenge Tour,
+  live-darts.com und dartsnews.com für die Einzeltermine der European Tour. Nicht bestätigt: WM-Qualifikation und WM 2027/28.
+- Zwei Plätze je Woche: unter der Woche Players Championship, am Wochenende alles andere. Auch der Mensch kann beides spielen.
+- Vereinfachungen: Die 34 Players Championships liegen in 17 Zweierblöcken, die 18 Challenge-Tour-Turniere in 6 Dreierblöcken. Ein Block ist
+  ein Turnier um das Preisgeld aller Tage. Die Premier League wird in der Woche ihres Finalabends gespielt. World Cup, World Series Finals und
+  die 16 Ligaabende stehen nur als Hinweis im Kalender. Major-Felder kommen aus der Weltrangliste statt aus eigenen Qualifikationslisten.
+- Preisgelder neu: European Tour (35.000 / 15.000 / 10.000 / 8.000 / 5.000 / 3.500 / 2.000), European Championship (150.000 / 80.000 / 50.000 /
+  35.000 / 20.000 / 7.500), Players Championship Finals (130.000 / 70.000 / 40.000 / 27.500 / 15.000 / 7.000 / 4.000) und World Masters
+  (100.000 / 50.000 / 30.000 / 17.500 / 10.000 / 5.000), alle 2026. UK Open 2026: Fonds 750.000, Sieger 120.000, Finalist 60.000 belegt, der
+  Rest ist auf den Fonds hochgerechnet. European Open 2027: nur Fonds 750.000 und 160 Spieler belegt, Verteilung wie UK Open angenommen.
+  Players Championship Finals 2027 mit 128 Spielern: 2.000 für die erste Runde ist geschätzt.
+- Messung (zwei Welten, 160 Wochen, vorher → nachher): Rang 1 ≈ 2,5 → 3,1 Mio., Rang 32 ≈ 230.000 → 300.000, Rang 64 ≈ 102.000 → 117.000,
+  Rang 128 ≈ 36.500 → 35.000; 126 Tourkarten wie zuvor.
+- Alte Spielstände laufen weiter; Siege im früheren „Premier Open“ bleiben in der Chronik.
 
 ## 8. Technische Architektur
 

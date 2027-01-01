@@ -152,9 +152,9 @@ describe('Trainingsspiele', () => {
 });
 
 describe('Preisgelder (echte PDC-Werte)', () => {
-  it('WM: 1 Mio. für den Sieger, Pro Open = Players Championship mit 15.000 £, jede Tabelle fällt monoton', () => {
+  it('WM: 1 Mio. für den Sieger, Players Championship 2 × 15.000 £ je Zweierblock, jede Tabelle fällt monoton', () => {
     expect(EVENTS.worlds.prizes.fromEnd[0]).toBe(1000000);
-    expect(EVENTS.pro.prizes.fromEnd.slice(0, 3)).toEqual([15000, 10000, 6500]);
+    expect(EVENTS.pro.prizes.fromEnd.slice(0, 3)).toEqual([30000, 20000, 13000]);
     for (const ev of Object.values(EVENTS)) {
       const t = prizeTable(ev);
       expect(t.length).toBeGreaterThan(0);

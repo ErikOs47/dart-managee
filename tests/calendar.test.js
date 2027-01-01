@@ -3,7 +3,7 @@ import { createRealCareer } from '../src/core/reallife.js';
 import { createWorld, stepWorld, resolveHumanMatch, addHuman, syncHuman, enterEvent, humanCalendar, humanOf, pendingOf, HUMAN_ID } from '../src/core/world.js';
 import { createTournament } from '../src/core/tournament.js';
 import { rankTable } from '../src/core/ranking.js';
-import { weekEvents, assignFields, eligibility, describeFormat, EVENTS, yearWeek, YEAR, RANK_CARDS, CARD_WEEKS } from '../src/core/calendar.js';
+import { weekEvents, assignFields, eligibility, describeFormat, slotOf, EVENTS, yearWeek, YEAR, RANK_CARDS, CARD_WEEKS } from '../src/core/calendar.js';
 
 const W = createWorld({ seed: 4 });
 const career = createRealCareer({ seed: 3 });
@@ -17,22 +17,25 @@ describe('Kalender', () => {
     expect(yearWeek(-52)).toBe(0);
     expect(yearWeek(53)).toBe(1);
   });
-  it('jedes Jahr: WM in Woche 51, Qualifikation 49, Q-School 1; WM-Woche hat nur die WM', () => {
+  it('jedes Jahr: WM in Woche 51, Qualifikation 47, Q-School 0; WM-Woche hat nur die WM', () => {
     expect(weekEvents(51)).toEqual(['worlds']);
-    expect(weekEvents(49)).toContain('quali');
-    expect(weekEvents(49)).not.toContain('pro');
-    expect(weekEvents(1)).toContain('qschool');
+    expect(weekEvents(47)).toContain('quali');
+    expect(weekEvents(47)).not.toContain('pro');
+    expect(weekEvents(0)).toContain('qschool');
     expect(weekEvents(52 + 51)).toEqual(['worlds']);
     for (let w = 0; w < YEAR; w++) if (w !== 51) expect(weekEvents(w)).toContain('amateur');
     const count = (id) => Array.from({ length: YEAR }, (_, w) => weekEvents(w)).filter((e) => e.includes(id)).length;
     expect(count('worlds')).toBe(1);
     expect(count('grandslam')).toBe(1);
     expect(count('league')).toBe(1);
-    expect(count('premier')).toBe(5);
-    expect(count('pro')).toBe(50);
+    for (const id of ['masters', 'ukopen', 'euroopen', 'matchplay', 'grandprix', 'eurochamp', 'pcfinals', 'qschool', 'quali']) expect(count(id), id).toBe(1);
+    expect(count('pro')).toBe(17); // 34 Players Championships in Zweierblöcken
+    expect(count('euro')).toBe(15);
+    expect(count('challenge')).toBe(6); // 18 in Dreierblöcken
+    expect(count('premier')).toBe(0);
   });
   it('Reihenfolge entspricht der Bedeutung (WM zuerst)', () => {
-    const order = weekEvents(20);
+    const order = weekEvents(44);
     expect(order[0]).toBe('grandslam');
     const tiers = order.map((id) => EVENTS[id].tier);
     for (let i = 1; i < tiers.length; i++) expect(tiers[i]).toBeLessThanOrEqual(tiers[i - 1]);
@@ -44,8 +47,8 @@ describe('Kalender', () => {
     expect(eligibility(EVENTS.amateur, { rank: 50, card: true }).ok).toBe(false);
     expect(eligibility(EVENTS.worlds, { rank: 40, card: true, qualified: false }).ok).toBe(false);
     expect(eligibility(EVENTS.worlds, { rank: 40, card: true, qualified: true }).ok).toBe(true);
-    expect(eligibility(EVENTS.premier, { rank: 33, card: true }).ok).toBe(false);
-    expect(eligibility(EVENTS.premier, { rank: 33, card: true }, false).ok).toBe(true); // KI rückt bei Ausfällen nach
+    expect(eligibility(EVENTS.grandprix, { rank: 33, card: true }).ok).toBe(false);
+    expect(eligibility(EVENTS.grandprix, { rank: 33, card: true }, false).ok).toBe(true); // KI rückt bei Ausfällen nach
   });
 });
 
@@ -78,42 +81,43 @@ describe('Spielmodi nach realem Vorbild', () => {
 });
 
 describe('Felder', () => {
-  it('niemand spielt zwei Turniere pro Woche; Verletzte fehlen; Feldgrößen passen', () => {
-    for (const week of [0, 1, 8, 20, 30, 49, 51]) {
+  it('niemand spielt zwei Turniere am selben Platz der Woche; Verletzte fehlen; Feldgrößen passen', () => {
+    for (const week of [0, 1, 5, 8, 20, 23, 44, 47, 51]) {
       const hurt = new Set(W.players.slice(0, 30).map((p) => p.id));
       const world = { ...W, players: W.players.map((p) => (hurt.has(p.id) ? { ...p, injuredWeeks: 2 } : p)) };
       const f = fieldsAt(world, week);
       const all = f.flatMap((x) => x.entrants);
-      expect(new Set(all).size).toBe(all.length);
+      for (const slot of ['mid', 'end']) { const ids = f.filter((x) => slotOf(x.ev.id) === slot).flatMap((x) => x.entrants); expect(new Set(ids).size).toBe(ids.length); }
       for (const id of all) expect(hurt.has(id)).toBe(false);
       for (const { ev, entrants } of f) expect(entrants.length).toBeLessThanOrEqual(ev.size);
     }
   });
-  it('Pro Open besteht aus Kartenbesitzern, Amateur Open aus Spielern ohne Karte', () => {
-    const table = rankTable(W.players, W.ledger, 0, W.cards);
+  it('Players Championship besteht aus Kartenbesitzern, Amateur Open aus Spielern ohne Karte', () => {
+    const V = stepWorld(W).world; // nach der Q-School der ersten Woche sind die Karten vergeben
+    const table = rankTable(V.players, V.ledger, 15, V.cards); // Woche 15: Players Championship ohne European Tour
     const card = new Map(table.map((r) => [r.id, r.tourCard]));
-    const f = fieldsAt(W, 0);
+    const f = [...fieldsAt(V, 15), ...fieldsAt(V, 1)];
     const pro = f.find((x) => x.ev.id === 'pro').entrants;
     expect(pro).toHaveLength(128);
     expect(pro.filter((id) => card.get(id)).length).toBeGreaterThanOrEqual(120);
     for (const id of f.find((x) => x.ev.id === 'amateur').entrants) expect(card.get(id)).toBe(false);
     for (const id of f.find((x) => x.ev.id === 'challenge').entrants) expect(card.get(id)).toBe(false);
   });
-  it('Premier Open: die Top 32 der Rangliste, Grand Slam 32 in Setztöpfen, Liga 8', () => {
-    const table = rankTable(W.players, W.ledger, 8, W.cards);
-    const f = fieldsAt(W, 8);
-    const prem = f.find((x) => x.ev.id === 'premier').entrants;
+  it('World Grand Prix: die Top 32 der Rangliste, Grand Slam 32 in Setztöpfen, Liga 8', () => {
+    const table = rankTable(W.players, W.ledger, 38, W.cards);
+    const f = fieldsAt(W, 38);
+    const prem = f.find((x) => x.ev.id === 'grandprix').entrants;
     expect(prem).toHaveLength(32);
     const rankOf = new Map(table.map((r) => [r.id, r.rank]));
     expect(prem.every((id) => rankOf.get(id) <= 40)).toBe(true);
     expect(f.find((x) => x.ev.id === 'grandslam')).toBeUndefined();
-    expect(fieldsAt(W, 20).find((x) => x.ev.id === 'grandslam').entrants).toHaveLength(32);
-    expect(fieldsAt(W, 30).find((x) => x.ev.id === 'league').entrants).toHaveLength(8);
+    expect(fieldsAt(W, 44).find((x) => x.ev.id === 'grandslam').entrants).toHaveLength(32);
+    expect(fieldsAt(W, 20).find((x) => x.ev.id === 'league').entrants).toHaveLength(8);
   });
   it('Setzung: die ersten Plätze sind nach Rang geordnet', () => {
-    const table = rankTable(W.players, W.ledger, 8, W.cards);
+    const table = rankTable(W.players, W.ledger, 38, W.cards);
     const rankOf = new Map(table.map((r) => [r.id, r.rank]));
-    const prem = fieldsAt(W, 8).find((x) => x.ev.id === 'premier').entrants;
+    const prem = fieldsAt(W, 38).find((x) => x.ev.id === 'grandprix').entrants;
     const seeded = prem.slice(0, 4).map((id) => rankOf.get(id));
     expect([...seeded].sort((a, b) => a - b)).toEqual(seeded);
   });
@@ -126,14 +130,14 @@ describe('Felder', () => {
     expect(fieldsAt(hurt, 0).flatMap((x) => x.entrants)).not.toContain(HUMAN_ID);
   });
   it('Menschlicher Kalender zeigt Berechtigung samt Grund, Anmeldung pro Woche eindeutig', () => {
-    const cal = humanCalendar(enterEvent(WH, 1, 'qschool'), 4);
-    expect(cal).toHaveLength(4);
-    const w0 = cal[0].events.find((e) => e.id === 'pro');
+    const cal = humanCalendar(enterEvent(WH, 0, 'qschool'), 6);
+    expect(cal).toHaveLength(6);
+    const w0 = cal[5].events.find((e) => e.id === 'pro');
     expect(w0.ok).toBe(false);
     expect(w0.reason).toMatch(/Tourkarte/);
-    expect(cal[1].events.find((e) => e.id === 'qschool')).toMatchObject({ ok: true, entered: true });
+    expect(cal[0].events.find((e) => e.id === 'qschool')).toMatchObject({ ok: true, entered: true });
     const swapped = enterEvent(enterEvent(WH, 3, 'amateur'), 3, 'challenge');
-    expect(swapped.entries[3]).toBe('challenge');
+    expect(swapped.entries[3]).toEqual(['challenge']);
     expect(enterEvent(swapped, 3, null).entries[3]).toBeUndefined();
   });
 });
@@ -156,14 +160,15 @@ describe('Welt mit Kalender', () => {
     expect(seen.quali).toHaveLength(1);
     expect(seen.quali[0].survivors).toBe(32);
     expect(w.qualified).toEqual([]); // nach der WM zurückgesetzt
-    expect(seen.premier).toHaveLength(5);
+    expect(seen.premier).toBeUndefined();
+    expect(seen.grandprix).toHaveLength(1);
     expect(seen.grandslam).toHaveLength(1);
     expect(seen.league).toHaveLength(1);
     expect(seen.matchplay).toHaveLength(1);
   });
-  it('Q-School (2 × pro Jahr) vergibt je 16 Karten, zwei Jahre gültig; Karten wirken auf die Rangliste', () => {
-    expect(seen.qschool).toHaveLength(2);
-    for (const e of seen.qschool) expect(e.survivors).toBe(16);
+  it('Q-School (1 × pro Jahr) vergibt 32 Karten, zwei Jahre gültig; Karten wirken auf die Rangliste', () => {
+    expect(seen.qschool).toHaveLength(1);
+    for (const e of seen.qschool) expect(e.survivors).toBe(32);
     expect(Object.keys(w.cards).length).toBeGreaterThanOrEqual(16);
     for (const until of Object.values(w.cards)) expect(until).toBeLessThanOrEqual(52 + CARD_WEEKS);
     const t = rankTable(w.players, w.ledger, w.week, w.cards);
