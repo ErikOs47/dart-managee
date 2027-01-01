@@ -5,7 +5,8 @@ import { rankTable } from './ranking.js';
 import { overall } from './player.js';
 
 export const yearOf = (week) => Math.floor(week / YEAR) + 1;
-export const winnerEvents = () => Object.values(EVENTS).filter((e) => e.tier >= 2).sort((a, b) => b.tier - a.tier).map((e) => ({ id: e.id, name: e.name, tier: e.tier }));
+/** Turniere mit Siegerliste; abgeschaffte nur, wenn die Welt noch Sieger davon kennt. */
+export const winnerEvents = (world = null) => Object.values(EVENTS).filter((e) => e.tier >= 2 && (!e.old || world?.winners?.some((x) => x.e === e.id))).sort((a, b) => b.tier - a.tier).map((e) => ({ id: e.id, name: e.name, tier: e.tier }));
 
 /** Sieger eines Turniers über die Jahre, neueste zuerst. Mehrere Austragungen im Jahr stehen einzeln. */
 export function winnersOf(world, evId, limit = 60) {

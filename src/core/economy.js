@@ -14,7 +14,8 @@ export const OFFER_VALID = 6;
 // Startgeld + Reise je Turnier (Modellwerte; eingeladene Turniere ohne Startgeld)
 export const EVENT_COSTS = {
   amateur: { fee: 25, travel: 60 }, challenge: { fee: 50, travel: 120 }, qschool: { fee: 400, travel: 250 },
-  quali: { fee: 60, travel: 220 }, pro: { fee: 120, travel: 220 }, premier: { fee: 0, travel: 350 },
+  quali: { fee: 60, travel: 220 }, pro: { fee: 120, travel: 220 }, premier: { fee: 0, travel: 350 }, euro: { fee: 0, travel: 300 },
+  ukopen: { fee: 0, travel: 350 }, euroopen: { fee: 0, travel: 350 }, pcfinals: { fee: 0, travel: 350 }, masters: { fee: 0, travel: 350 }, grandprix: { fee: 0, travel: 400 }, eurochamp: { fee: 0, travel: 400 },
   matchplay: { fee: 0, travel: 400 }, grandslam: { fee: 0, travel: 400 }, league: { fee: 0, travel: 400 }, worlds: { fee: 0, travel: 600 },
 };
 export const eventCost = (evId) => { const c = EVENT_COSTS[evId] ?? { fee: 0, travel: 0 }; return c.fee + c.travel; };
@@ -49,10 +50,10 @@ const repGain = (tier, text) => (text === 'Sieger' ? TIER_REP[tier] : text === '
 
 export const weeklyCost = () => LIVING;
 
-/** Kann der Spieler sich das Turnier leisten? (Startgeld + Reise, die Kasse darf dadurch nicht negativ werden.) */
-export function canAfford(fin, evId) {
+/** Kann der Spieler sich das Turnier leisten? (Startgeld + Reise, die Kasse darf dadurch nicht negativ werden; spent: schon verplant.) */
+export function canAfford(fin, evId, spent = 0) {
   const c = eventCost(evId);
-  return c === 0 || fin.cash >= c;
+  return c === 0 || fin.cash - spent >= c;
 }
 
 /**

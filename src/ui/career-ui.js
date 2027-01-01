@@ -1,9 +1,9 @@
 // Spieler- und Trainingsansicht (Phase 2). Zeigt nur an; alle Regeln liegen in core/player.js.
 import { overall } from '../core/player.js';
 import { rankTable, strengthRank, TOUR_CARDS } from '../core/ranking.js';
-import { humanCalendar, pendingOf, HUMAN_ID } from '../core/world.js';
-import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable, weekEvents } from '../core/calendar.js';
-import { monthOfWeek, monthRows, monthLabel, weekRange, weekNo, weekTag, DOW } from '../core/gamecal.js';
+import { humanCalendar, isEntered, pendingOf, HUMAN_ID } from '../core/world.js';
+import { TIER_NAMES, RANK_CARDS, describeFormat, EVENTS, PRIORITY, prizeTable, slotOf, weekEvents, eventInfo, weekShows } from '../core/calendar.js';
+import { monthOfWeek, monthRows, monthLabel, weekRange, dayRange, weekNo, weekTag, DOW } from '../core/gamecal.js';
 import { finOf, canAfford, canAffordExhibition, eventCost, weeklyCost, acceptOffer, declineOffer, setJob, MAX_SPONSORS, LIVING, JOB_PAY } from '../core/economy.js';
 import { COUNTRIES } from '../core/names.js';
 import { CATALOG, measureOf } from '../core/drills.js';
@@ -32,6 +32,9 @@ export function mainEvent(events) {
   const byTier = [...events].sort((a, b) => b.ev.tier - a.ev.tier);
   return events.find((e) => e.entered) ?? byTier.find((e) => e.ok) ?? byTier[0];
 }
+
+/** Angemeldete Turniere einer Woche in Reihenfolge der Tage. */
+const enteredOf = (events) => events.filter((e) => e.entered).sort((a, b) => a.at.day - b.at.day);
 
 const ICONS = {
   heute: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
@@ -256,7 +259,7 @@ export class TrainingView {
   prizePanel() {
     const items = PRIORITY.map((id) => EVENTS[id]).map((ev) => `<details><summary><b>${esc(ev.name)}</b> <span class="muted small">${TIER_NAMES[ev.tier]}${ev.ranking === false ? ' · zählt nicht für die Rangliste' : ''}</span></summary>
       <table class="stats"><tbody>${prizeTable(ev).map((r) => `<tr><td>${esc(r.label)}</td><td class="num">${eur(r.amount)}</td></tr>`).join('')}</tbody></table></details>`).join('');
-    return `<section class="panel wide"><h3>Preisgelder ${info(`Die Werte folgen den echten PDC-Preisgeldern (Welt: 2026/27, Players Championship 2026, Grand Slam, Matchplay und Grand Prix 2025, Premier League 2025, Challenge Tour 2026). Die Preisgelder der Rangliste (Order of Merit) werden über 24 Monate gezählt.`, 'Preisgelder')}</h3>${items}
+    return `<section class="panel wide"><h3>Preisgelder ${info(`Die Werte folgen den echten PDC-Preisgeldern (Welt: 2026/27, Players Championship 2026, European Tour, European Championship, Players Championship Finals und World Masters 2026, Grand Slam, Matchplay, Grand Prix und Premier League 2025, Challenge Tour 2026). Bei UK Open und European Open sind nur Fonds bzw. Spitzenpreise belegt, der Rest ist geschätzt. Die Preisgelder der Rangliste (Order of Merit) werden über 24 Monate gezählt.`, 'Preisgelder')}</h3>${items}
       </section>`;
   }
 
@@ -288,7 +291,7 @@ export class TrainingView {
     else if (act === 'offer-ok') this.finAct((f) => acceptOffer(f, Number(e.target.closest('[data-act]').dataset.id), this.world?.week ?? this.c.week));
     else if (act === 'offer-no') this.finAct((f) => declineOffer(f, Number(e.target.closest('[data-act]').dataset.id)));
     else if (act === 'enter') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), e.target.closest('[data-act]').dataset.ev); this.render(); }
-    else if (act === 'leave') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), null); this.render(); }
+    else if (act === 'leave') { this.world = this.onEnter(Number(e.target.closest('[data-act]').dataset.week), e.target.closest('[data-act]').dataset.ev, false); this.render(); }
     else if (act === 'log-save') this.saveLog();
     else if (act === 'test') this.onTest(this.c);
     else if (act === 'snd') { const { k } = e.target.closest('[data-act]').dataset; setSoundPref(k, !soundPrefs()[k]); this.render(); }
@@ -401,12 +404,12 @@ export class TrainingView {
     const now = this.world.week;
     const hit = cal.find((c) => c.events.some((e) => e.entered));
     if (hit) {
-      const e = hit.events.find((x) => x.entered);
+      const [e, e2] = enteredOf(hit.events);
       const when = hit.week === now ? 'diese Woche' : `in ${hit.week - now} Woche${hit.week - now > 1 ? 'n' : ''}`;
-      return { head: e.ev.name, lines: [`${when} (Woche ${weekNo(hit.week)}) · angemeldet`, `Kosten ${eur(eventCost(e.id))}`] };
+      return { head: e.at.title, lines: [`${dayRange(hit.week, e.at.day, e.at.days)}, ${when} · ${e2 ? `danach ${e2.at.title}` : 'angemeldet'}`, `Kosten ${eur(eventCost(e.id) + (e2 ? eventCost(e2.id) : 0))}`] };
     }
     const open = cal[0]?.events.filter((e) => e.ok) ?? [];
-    return { head: 'Keine Anmeldung', lines: open.length ? [`Diese Woche möglich: ${open.map((e) => e.ev.name).slice(0, 2).join(', ')}`] : ['Diese Woche kein Turnier für dich'] };
+    return { head: 'Keine Anmeldung', lines: open.length ? [`Diese Woche möglich: ${open.map((e) => e.at.title).slice(0, 2).join(', ')}`] : ['Diese Woche kein Turnier für dich'] };
   }
 
   /** Einstellungen: Weltstärke (core/scale.js) und Kurzformat. */
@@ -457,7 +460,7 @@ export class TrainingView {
     const strip = w ? humanCalendar(w, 4).map((c) => {
       const ent = c.events.find((x) => x.entered);
       const top = mainEvent(c.events);
-      return `<span class="wk4 ${ent ? 'in' : ''} ${c.week === w.week ? 'now' : ''}"><small>W${weekNo(c.week)}${c.week === w.week ? ' · jetzt' : ''}</small><b>${top ? esc(top.ev.short ?? top.ev.name) : '–'}</b></span>`;
+      return `<span class="wk4 ${ent ? 'in' : ''} ${c.week === w.week ? 'now' : ''}"><small>W${weekNo(c.week)}${c.week === w.week ? ' · jetzt' : ''}</small><b>${top ? esc(top.at.short) : '–'}</b></span>`;
     }).join('') : '';
     const inboxItems = [...fin.offers.map((o) => `Sponsor: ${o.name}`), ...(fin.exhib ?? []).map((o) => `Exhibition gegen ${o.oppName}`)];
     const nameOf = (id) => w?.players.find((x) => x.id === id)?.name ?? '?';
@@ -595,7 +598,7 @@ export class TrainingView {
         <section class="panel wide"><h3>Rennen der Saison ${yearOf(w.week)} (Preisgeld seit Jahresbeginn)</h3>
           <div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Preisgeld</th></tr></thead><tbody>${race || '<tr><td colspan="3" class="muted">Noch kein Preisgeld in dieser Saison.</td></tr>'}</tbody></table></div></section>`;
     } else if (this.wtab === 'winner') {
-      const evs = winnerEvents();
+      const evs = winnerEvents(w);
       const sel = evs.find((e) => e.id === this.wev) ?? evs[0];
       const list = winnersOf(w, sel.id, 80);
       const chips = evs.map((e) => `<button class="${e.id === sel.id ? 'primary' : ''}" data-act="wev" data-ev="${e.id}">${esc(e.name)}</button>`).join('');
@@ -603,7 +606,7 @@ export class TrainingView {
       for (const x of (w.winners ?? []).filter((x) => x.e === sel.id)) counts.set(x.id, { name: x.n, n: (counts.get(x.id)?.n ?? 0) + 1 });
       const most = [...counts.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 5);
       body = `
-        <section class="panel wide"><h3>Turniersieger über die Jahre ${info(`Die Aufzeichnung der Sieger beginnt mit dieser Version; Turniere ab Profi-Stufe (Pro Open und höher) werden festgehalten. Amateur Open, Challenge Cup und Q-School nicht.`, 'Turniersieger')}</h3>
+        <section class="panel wide"><h3>Turniersieger über die Jahre ${info(`Die Aufzeichnung der Sieger beginnt mit dieser Version; Turniere ab Profi-Stufe (Players Championship und höher) werden festgehalten. Amateur Open, Challenge Tour und Q-School nicht.`, 'Turniersieger')}</h3>
           <div class="chips">${chips}</div>
           <div class="tablewrap"><table class="stats"><thead><tr><th>Jahr</th><th>Woche</th><th>Sieger</th></tr></thead><tbody>${list.map((x) => `<tr class="${x.id === HUMAN_ID ? 'me' : ''}"><td>${x.year}</td><td>${weekNo(x.week)}</td><td>${nameLink(x.id, x.name)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Noch keine Austragung seit Beginn der Aufzeichnung.</td></tr>'}</tbody></table></div>
           ${most.length ? `<p class="small"><b>Meiste Siege:</b> ${most.map(([id, v]) => `${nameLink(id, v.name)} (${v.n})`).join(', ')}</p>` : ''}
@@ -637,7 +640,7 @@ export class TrainingView {
       const news = [...w.news].reverse().slice(0, 10).map((n) => `<li><span class="muted">${weekTag(n.week - 1)}</span> ${esc(n.text)}</li>`).join('');
       body = `
         <section class="panel wide"><h3>Karrieregewinn (seit Beginn der Aufzeichnung)</h3><div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Preisgeld</th></tr></thead><tbody>${earn || '<tr><td colspan="3" class="muted">Noch nichts.</td></tr>'}</tbody></table></div></section>
-        <section class="panel wide"><h3>Meiste Titel ${info('Zählt Siege ab Pro Open. Majors sind WM, Grand Slam, Matchplay und Liga.', 'Meiste Titel')}</h3><div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Titel</th><th>Majors</th><th>WM</th></tr></thead><tbody>${tt || '<tr><td colspan="5" class="muted">Noch keine Titel.</td></tr>'}</tbody></table></div></section>
+        <section class="panel wide"><h3>Meiste Titel ${info('Zählt Siege ab Players Championship. Majors sind WM, World Masters, UK Open, Premier League, European Open, World Matchplay, World Grand Prix, European Championship, Grand Slam und Players Championship Finals.', 'Meiste Titel')}</h3><div class="tablewrap"><table class="stats"><thead><tr><th>#</th><th>Name</th><th>Titel</th><th>Majors</th><th>WM</th></tr></thead><tbody>${tt || '<tr><td colspan="5" class="muted">Noch keine Titel.</td></tr>'}</tbody></table></div></section>
         <section class="panel wide"><h3>Nummer 1 und Weltmeister der Jahre</h3><div class="tablewrap"><table class="stats"><thead><tr><th>Jahr</th><th>Nummer 1</th><th>Preisgeld</th><th>Weltmeister</th></tr></thead><tbody>${hist || '<tr><td colspan="4" class="muted">Erste Jahreswertung nach 52 Wochen.</td></tr>'}</tbody></table></div></section>
         <section class="panel wide"><h3>Das Feld</h3>
           <p class="small">${fs.count} aktive Spieler · Durchschnittsalter ${fmt1(fs.meanAge)} · mittlere Stärke ${fmt1(fs.meanOvr)}</p>
@@ -801,7 +804,7 @@ export class TrainingView {
   /** Einträge einer Woche: Turniere mit Berechtigung (aus humanCalendar) oder, außerhalb des Planungsfensters, nur die Vorlagen. */
   calEntry(week, cal) {
     const w = this.world;
-    return cal.find((c) => c.week === week) ?? { week, events: weekEvents(week).map((id) => ({ id, ev: EVENTS[id], ok: false, reason: week < w.week ? '' : 'noch nicht planbar', entered: w.entries?.[week] === id })) };
+    return cal.find((c) => c.week === week) ?? { week, events: weekEvents(week).map((id) => ({ id, ev: EVENTS[id], at: eventInfo(week, id), ok: false, reason: week < w.week ? '' : 'noch nicht planbar', entered: isEntered(w, week, id) })) };
   }
 
   calHtml() {
@@ -816,14 +819,15 @@ export class TrainingView {
       const days = r.days.map((d) => `<i class="${d.inMonth ? '' : 'out'}">${d.d}</i>`).join('');
       if (r.week === null) return `<div class="wk none"><span class="kw"></span><span class="days">${days}</span></div>`;
       const c = this.calEntry(r.week, cal);
-      const entered = c.events.find((e) => e.entered);
+      const mine = enteredOf(c.events);
+      const entered = mine.length > 0;
       const res = w.results.find((x) => x.week === r.week && x.human);
       const played = !!res;
-      const top = (res && c.events.find((e) => e.id === res.id)) ?? mainEvent(c.events);
+      const top = (res && c.events.find((e) => e.id === res.id)) ?? mine[0] ?? c.events[0]; // das größte Turnier der Woche, auch wenn du (noch) nicht darfst
       const past = r.week < w.week;
-      const label = top ? `${played ? '✓ ' : ''}${top.ev.short}${c.events.length > 1 && !entered && !played ? ` +${c.events.length - 1}` : ''}` : '';
+      const label = top ? `${played ? '✓ ' : ''}${!played && mine.length > 1 ? mine.map((e) => e.at.short).join(' + ') : top.at.short}${c.events.length > 1 && !entered && !played ? ` +${c.events.length - 1}` : ''}` : '';
       const cls = ['wk', r.week === w.week ? 'now' : '', r.week === this.calSel ? 'sel' : '', past ? 'past' : '', r.belongs ? '' : 'edge'].join(' ');
-      const mk = top ? `<span class="mk t${top.ev.tier} ${entered || played ? 'in' : ''}">${esc(label)}</span>` : '';
+      const mk = top ? `<span class="mk t${top.ev.tier} ${entered || played ? 'in' : past || c.events.some((e) => e.ok && e.id !== 'amateur') ? '' : 'lock'}">${esc(label)}</span>` : '';
       return `<button class="${cls}" data-act="calweek" data-week="${r.week}" aria-label="Woche ${weekNo(r.week)}, ${esc(weekRange(r.week))}${label ? `, ${esc(label)}` : ''}${liga.has(r.week) ? ', Ligaspiel' : ''}"><span class="kw">${weekNo(r.week)}${liga.has(r.week) ? `<em class="${done.has(r.week) ? 'done' : ''}">Liga</em>` : ''}</span><span class="days">${days}</span>${mk}</button>`;
     }).join('');
     const nav = (dir, dis) => `<button class="mnav" data-act="cal-${dir}" ${dis ? 'disabled' : ''} aria-label="${dir === 'prev' ? 'Vorheriger Monat' : 'Nächster Monat'}"><i class="chev ${dir}"></i></button>`;
@@ -836,14 +840,17 @@ export class TrainingView {
     const week = this.calSel;
     const c = this.calEntry(week, cal);
     const running = week === w.week && !!w.session; // Turnierwoche läuft: An- und Abmelden ist vorbei
-    const items = c.events.map((e) => {
+    const when = (x) => `${dayRange(week, x.day, x.days)}${x.place && !(x.title ?? '').endsWith(x.place) ? `, ${esc(x.place)}` : ''}${x.open ? ' (Termin noch nicht bestätigt)' : ''}`;
+    const shows = weekShows(week).map((x) => `${esc(x.title)}, ${when(x)}`).join(' · ');
+    const items = [...c.events].sort((a, b) => a.at.day - b.at.day).map((e) => {
       const cost = eventCost(e.id);
-      const afford = canAfford(finOf(this.c), e.id);
+      const other = c.events.filter((x) => x.entered && slotOf(x.id) !== slotOf(e.id)).reduce((a, x) => a + eventCost(x.id), 0);
+      const afford = canAfford(finOf(this.c), e.id, other);
       const past = week < w.week;
       const btn = past ? '' : running ? (e.entered ? '<span class="up">✓ läuft gerade</span>' : '') : e.entered
-        ? `<span class="up">✓ angemeldet</span> <button data-act="leave" data-week="${week}">Abmelden</button>`
+        ? `<span class="up">✓ angemeldet</span> <button data-act="leave" data-week="${week}" data-ev="${e.id}">Abmelden</button>`
         : e.ok && afford ? `<button class="primary" data-act="enter" data-week="${week}" data-ev="${e.id}">Anmelden</button>` : `<span class="muted small">${e.ok ? `zu wenig Geld (kostet ${eur(cost)})` : esc(e.reason)}</span>`;
-      return `<li class="${e.ok || past ? '' : 'muted'}"><b>${esc(e.ev.name)}</b> <span class="muted small">${TIER_NAMES[e.ev.tier]}${cost ? ` · Kosten ${eur(cost)}` : ''}</span> ${info(`${e.ev.size} Plätze. Zugang: ${e.ev.entry}. Modus: ${describeFormat(e.ev)}.`, e.ev.name)}${btn ? `<span class="acts">${btn}</span>` : ''}</li>`;
+      return `<li class="${e.ok || past ? '' : 'muted'}"><b>${esc(e.at.title)}</b> <span class="muted small">${when(e.at)} · ${TIER_NAMES[e.ev.tier]}${cost ? ` · Kosten ${eur(cost)}` : ''}</span> ${info(`${e.ev.size} Plätze. Zugang: ${e.ev.entry}. Modus: ${describeFormat(e.ev)}.`, e.ev.name)}${btn ? `<span class="acts">${btn}</span>` : ''}</li>`;
     }).join('');
     const lf = active(this.c.liga) ? fixtures(this.c.liga).find((f) => f.week === week) : null;
     const due = this.ligaDue();
@@ -852,7 +859,7 @@ export class TrainingView {
     const tag = week === w.week ? 'diese Woche' : week < w.week ? 'vorbei' : `in ${week - w.week} Woche${week - w.week > 1 ? 'n' : ''}`;
     return `<div class="wdetail"><div class="wd-head"><h3>Woche ${weekNo(week)} · ${esc(weekRange(week))}</h3><span class="wtag ${week === w.week ? 'now' : ''}">${tag}</span></div>
       ${res ? `<ul class="log wres">${res}</ul>` : ''}
-      <ul class="log">${ligaItem}${items || '<li class="muted">Kein Turnier.</li>'}</ul></div>`;
+      <ul class="log">${ligaItem}${items || '<li class="muted">Kein Turnier.</li>'}${shows ? `<li class="muted small">Außerdem: ${shows} ${info('Diese Termine stehen im PDC-Kalender, werden im Spiel aber nicht einzeln gespielt. Die Premier League spielst du komplett in der Woche ihres Finalabends.', 'Nur zur Info')}</li>` : ''}</ul></div>`;
   }
 
   renderCalendar() {
@@ -869,7 +876,7 @@ export class TrainingView {
         <section class="calwrap">${this.calHtml()}</section>
         <div class="cgrid">
           <section class="panel wide">
-            <h3>Dein Stand ${info(`Pro Woche kannst du bei einem Turnier antreten. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte (Pro Open), dazu gibt es Karten über die Q-School (Woche 2 und 28 jedes Jahres).`, 'Turnierkalender')}</h3>
+            <h3>Dein Stand ${info(`Termine und Orte folgen dem PDC-Kalender 2027; spätere Saisons wiederholen ihn. In einer Woche kannst du unter der Woche eine Players Championship und am Wochenende ein weiteres Turnier spielen. Turniere sind K.-o.-Systeme: jede Runde ist ein Spiel, das du selbst spielst. Wer Preisgeld sammelt, steigt in der Rangliste; die Top ${RANK_CARDS} haben die Tourkarte, dazu gibt es Karten über die Q-School in der ersten Januarwoche.`, 'Turnierkalender')}</h3>
             ${this.standing(table)}
           </section>
           ${this.prizePanel()}

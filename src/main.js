@@ -7,8 +7,8 @@ import { OPPONENTS } from './core/opponents.js';
 import { esc, info, installInfo, ask, askText, tell, toast } from './ui/dom.js';
 import { TrainingView, CAREER_KEY, seasonText } from './ui/career-ui.js';
 import { rankTable } from './core/ranking.js';
-import { finOf, settleWeek, canAfford, refreshExhibitions, settleExhibition } from './core/economy.js';
-import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
+import { finOf, settleWeek, canAfford, eventCost, refreshExhibitions, settleExhibition } from './core/economy.js';
+import { createWorld, stepWorld, addHuman, syncHuman, resolveHumanMatch, enterEvent, leaveEvent, pendingOf, humanOf, WORLD_VERSION, HUMAN_ID } from './core/world.js';
 import { toMatchPlayer } from './core/player.js';
 import { makeScale, scaleOpponent, avgFromRating, DEFAULT_SCALE } from './core/scale.js';
 import { makeMatchRecord, recordMatch } from './core/history.js';
@@ -20,7 +20,7 @@ import { installSound } from './ui/sound.js';
 import { DrillView, DRILL_SAVE_KEY } from './ui/drill-ui.js';
 import { startDrill as newDrill, drillSession, CATALOG } from './core/drills.js';
 import { weekNo } from './core/gamecal.js';
-import { EVENTS } from './core/calendar.js';
+import { entryList, eventInfo } from './core/calendar.js';
 
 installInfo();
 installSound();
@@ -91,17 +91,18 @@ function openTraining() {
   const ctl = {
     onStep: (c) => {
       // Anmeldung verfällt, wenn das Geld für Startgeld und Reise nicht mehr reicht
-      const entry = world.entries[world.week];
-      if (entry && !canAfford(finOf(c), entry)) {
-        world = enterEvent(world, world.week, null);
-        toast(`${EVENTS[entry]?.name ?? 'Turnier'}: Anmeldung verfallen, das Geld reicht nicht`, 'bad');
+      let spent = 0;
+      for (const id of entryList(world.entries[world.week])) {
+        if (canAfford(finOf(c), id, spent)) { spent += eventCost(id); continue; }
+        world = leaveEvent(world, world.week, id);
+        toast(`${eventInfo(world.week, id).title}: Anmeldung verfallen, das Geld reicht nicht`, 'bad');
       }
       const r = stepWithHuman(world, c);
       world = r.world; saveWorld(world);
       const career = bookEconomy(c, world, r);
       return { ...r, career };
     },
-    onEnter: (week, evId) => { world = enterEvent(world, week, evId || null); saveWorld(world); return world; },
+    onEnter: (week, evId, on = true) => { world = on ? enterEvent(world, week, evId) : leaveEvent(world, week, evId); saveWorld(world); return world; },
     onPlayWorld: (c) => startRealWorld(world, c),
     onPlayLiga: (c) => startRealLiga(c, world.week),
     onLigaSkip: () => { if (loadRealSaved()?.meta?.liga) localStorage.removeItem(REAL_SAVE_KEY); },

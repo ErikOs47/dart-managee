@@ -18,7 +18,7 @@ export function seedOrder(n) {
 
 const nextPow2 = (n) => { let b = 1; while (b < n) b *= 2; return b; };
 const log2 = (n) => Math.round(Math.log2(n));
-const roundName = (size) => (size === 2 ? 'Finale' : size === 4 ? 'Halbfinale' : size === 8 ? 'Viertelfinale' : `Letzte ${size}`);
+const roundName = (size, field = size) => (size === 2 ? 'Finale' : size === 4 ? 'Halbfinale' : size === 8 ? 'Viertelfinale' : `Letzte ${Math.min(size, field)}`);
 const fromEnd = (arr, d, def) => (arr?.length ? arr[Math.min(d, arr.length - 1)] : def);
 
 /** Rundenplan „jeder gegen jeden“ (Kreismethode): Liste von Runden, jede mit Paaren aus Indizes. */
@@ -84,7 +84,7 @@ function openKo(t) {
     if (a === null || b === null) matches.push({ a, b, winner: a ?? b, score: null, bye: true });
     else matches.push(matchOf(a, b));
   }
-  t.rounds.push({ name: roundName(size), stage: 'ko', fmt: koFmt(t, size), matches });
+  t.rounds.push({ name: roundName(size, t.entrants.length), stage: 'ko', fmt: koFmt(t, size), matches });
 }
 
 function openGroupDay(t, day) {

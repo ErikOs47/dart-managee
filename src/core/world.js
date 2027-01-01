@@ -10,7 +10,7 @@
 import { createRng } from './rng.js';
 import { ATTRS, createPlayer, learningAge, advanceWeek, adaptivePlan, overall, weekRng, makeAging, makeTraits, capOf, cumulativeDecay } from './player.js';
 import { createTournament, runTournament, reportMatch, pendingMatch, seedOrder } from './tournament.js';
-import { weekEvents, assignFields, eligibility, EVENTS, CARD_WEEKS, yearWeek, YEAR } from './calendar.js';
+import { weekEvents, eventInfo, entryList, slotOf, assignFields, eligibility, EVENTS, CARD_WEEKS, yearWeek, YEAR } from './calendar.js';
 import { COUNTRIES, makeName, pickCountry } from './names.js';
 import { rankTable, RANKING_WEEKS } from './ranking.js';
 
@@ -111,6 +111,15 @@ export function syncHuman(world, player) {
 
 export const humanOf = (world) => world.players.find((p) => p.human) ?? null;
 
+/** Spielt die Turniere des Menschen der Reihe nach; hält beim ersten offenen Spiel an: { current, next } oder null. */
+function playHuman(queue, done, get) {
+  for (let i = 0; i < queue.length; i++) {
+    if (runTournament(queue[i], get, HUMAN_ID)) return { current: queue[i], next: queue.slice(i + 1) };
+    done.push(queue[i]);
+  }
+  return null;
+}
+
 /** Besetzt und spielt die Turniere der Woche; hält beim ersten offenen Spiel des Menschen an. */
 function runEvents(world, week, players) {
   const table = rankTable(players, world.ledger, week, world.cards);
@@ -118,16 +127,15 @@ function runEvents(world, week, players) {
   const byId = new Map(players.map((p) => [p.id, p]));
   const get = (id) => byId.get(id);
   const done = [];
-  let current = null;
+  const mine = [];
   fields.forEach(({ ev, entrants }, k) => {
-    const t = createTournament({ id: `${week}:${ev.id}`, name: ev.name, tier: ev.tier, kind: ev.kind, entrants, seed: hashSeed(world.seed, week, k), legs: ev.legs, sets: ev.sets, groupLegs: ev.groupLegs, leagueLegs: ev.leagueLegs, twoClear: ev.twoClear, prizes: ev.prizes, stopAfter: ev.stopAfter ?? null, week });
+    const t = createTournament({ id: `${week}:${ev.id}`, name: eventInfo(week, ev.id).title, tier: ev.tier, kind: ev.kind, entrants, seed: hashSeed(world.seed, week, k), legs: ev.legs, sets: ev.sets, groupLegs: ev.groupLegs, leagueLegs: ev.leagueLegs, twoClear: ev.twoClear, prizes: ev.prizes, stopAfter: ev.stopAfter ?? null, week });
     t.evId = ev.id;
-    if (entrants.includes(HUMAN_ID)) current = t; // höchstens eines: der Mensch tritt nur einmal pro Woche an
+    if (entrants.includes(HUMAN_ID)) mine.push(t); // höchstens zwei: eines unter der Woche, eines am Wochenende
     else { runTournament(t, get); done.push(t); }
   });
-  let pending = null;
-  if (current) { pending = runTournament(current, get, HUMAN_ID); if (!pending) { done.push(current); current = null; } }
-  return { done, current, pending };
+  mine.sort((a, b) => (slotOf(a.evId) === 'mid' ? 0 : 1) - (slotOf(b.evId) === 'mid' ? 0 : 1));
+  return { done, open: playHuman(mine, done, get) };
 }
 
 /** Wochenabschluss: Preisgeld, Karten, WM-Plätze, Ergebnisse, Nachrichten. */
@@ -235,7 +243,7 @@ export function stepWorld(world) {
   const devRng = weekRng(world.seed, week);
   const players = world.players.map((p) => (p.human ? p : advanceWeek(p, adaptivePlan(p), devRng).player));
   const run = runEvents(world, week, players);
-  if (run.pending) return { world: { ...world, players, session: { week, done: run.done, current: run.current } }, events: [], news: [], pending: pendingOf({ players, session: { current: run.current } }) };
+  if (run.open) return { world: { ...world, players, session: { week, done: run.done, ...run.open } }, events: [], news: [], pending: pendingOf({ players, session: run.open }) };
   return closeWeek(world, week, players, run.done);
 }
 
@@ -269,15 +277,28 @@ export function resolveHumanMatch(world, result) {
   const mine = pm.a === HUMAN_ID ? m.legs : [m.legs[1], m.legs[0]];
   const oppId = pm.a === HUMAN_ID ? pm.b : pm.a;
   const last = { won: m.winner === HUMAN_ID, legsMe: mine[0], legsOpp: mine[1], legsPlayed: mine[0] + mine[1], opponent: get(oppId), round: pm.round, tournament: pm.tournament };
-  const pending = runTournament(cur, get, HUMAN_ID);
-  if (pending) return { world: { ...world, session: { week, done, current: cur } }, events: [], news: [], pending: pendingOf({ players: world.players, session: { current: cur } }), last };
-  return { ...closeWeek(world, week, world.players, [...structuredClone(done), cur]), last };
+  const all = structuredClone(done);
+  const open = playHuman([cur, ...structuredClone(world.session.next ?? [])], all, get);
+  if (open) return { world: { ...world, session: { week, done: all, ...open } }, events: [], news: [], pending: pendingOf({ players: world.players, session: open }), last };
+  return { ...closeWeek(world, week, world.players, all), last };
 }
 
-/** Anmeldung des Menschen für ein Turnier einer (künftigen) Woche; null meldet ab. Eine Anmeldung pro Woche. */
+/** Ist der Mensch in dieser Woche für das Turnier angemeldet? */
+export const isEntered = (world, week, evId) => entryList(world.entries?.[week]).includes(evId);
+
+/** Meldet den Menschen von einem Turnier ab. */
+export function leaveEvent(world, week, evId) {
+  const rest = entryList(world.entries?.[week]).filter((id) => id !== evId);
+  const entries = { ...world.entries };
+  if (rest.length) entries[week] = rest; else delete entries[week];
+  return { ...world, entries };
+}
+
+/** Anmeldung des Menschen für ein Turnier einer (künftigen) Woche; null meldet alles ab. Je Platz der Woche (calendar.js) eine Anmeldung. */
 export function enterEvent(world, week, evId) {
   const entries = { ...world.entries };
-  if (evId === null) delete entries[week]; else entries[week] = evId;
+  if (evId === null) delete entries[week];
+  else entries[week] = [...entryList(entries[week]).filter((id) => slotOf(id) !== slotOf(evId)), evId];
   return { ...world, entries };
 }
 
@@ -293,7 +314,7 @@ export function humanCalendar(world, weeks = 10) {
     const events = weekEvents(week).map((id) => {
       const ev = EVENTS[id];
       const e = row ? eligibility(ev, { rank: row.rank, card: row.tourCard, qualified: q.has(me.id) }) : { ok: false, reason: '' };
-      return { id, ev, ok: e.ok, reason: e.reason, entered: world.entries?.[week] === id };
+      return { id, ev, at: eventInfo(week, id), ok: e.ok, reason: e.reason, entered: isEntered(world, week, id) };
     });
     out.push({ week, yearWeek: yearWeek(week), events });
   }
